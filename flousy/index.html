@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>فلوسي</title>
+<meta name="description" content="فلوسي — سجّل دخلك ومصاريفك واعرف فلوسك بتروح فين، وتابع الفلوس اللي ليك واللي عليك.">
+<meta name="theme-color" content="#f3f6f4">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="فلوسي">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alexandria:wght@500;600;700&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <div class="brand">
+      <img src="icon.svg" alt="" width="30" height="30">
+      <h1 id="top-title">فلوسي</h1>
+    </div>
+    <div class="month-nav" id="month-nav">
+      <button type="button" id="m-prev" class="icon-btn" aria-label="الشهر اللي فات">
+        <svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
+      </button>
+      <button type="button" id="m-label" class="m-label" title="ارجع للشهر الحالي">—</button>
+      <button type="button" id="m-next" class="icon-btn" aria-label="الشهر الجاي">
+        <svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <main>
+    <!-- الرئيسية -->
+    <section class="view active" id="view-home" aria-label="الرئيسية"></section>
+
+    <!-- السجل -->
+    <section class="view" id="view-tx" aria-label="السجل">
+      <div class="tx-tools">
+        <label class="search">
+          <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg>
+          <input type="search" id="tx-q" placeholder="دوّر في الملاحظات أو التصنيفات" autocomplete="off">
+        </label>
+        <div class="seg" id="tx-filter" role="tablist">
+          <button type="button" data-v="all" class="on">الكل</button>
+          <button type="button" data-v="expense">مصاريف</button>
+          <button type="button" data-v="income">دخل</button>
+        </div>
+        <div id="tx-catfilter"></div>
+      </div>
+      <div id="tx-summary"></div>
+      <div id="tx-list"></div>
+    </section>
+
+    <!-- الديون -->
+    <section class="view" id="view-debts" aria-label="الديون">
+      <div class="debt-sum" id="debt-sum"></div>
+      <div id="debt-list"></div>
+      <button type="button" class="btn primary block" id="debt-add">+ سجّل دين أو سلفة جديدة</button>
+    </section>
+
+    <!-- الإعدادات -->
+    <section class="view" id="view-settings" aria-label="الإعدادات"></section>
+  </main>
+
+  <nav class="tabbar" aria-label="التنقل">
+    <button type="button" data-view="home" class="on">
+      <svg viewBox="0 0 24 24"><path d="M4 10.5L12 4l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1z"/></svg>
+      <span>الرئيسية</span>
+    </button>
+    <button type="button" data-view="tx">
+      <svg viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12"/><circle cx="4" cy="6" r=".6"/><circle cx="4" cy="12" r=".6"/><circle cx="4" cy="18" r=".6"/></svg>
+      <span>السجل</span>
+    </button>
+    <button type="button" class="fab" id="fab" aria-label="إضافة">
+      <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+    </button>
+    <button type="button" data-view="debts">
+      <svg viewBox="0 0 24 24"><path d="M3 12.5l4-4 3 1.5 3-3 3.5 1.5L21 5"/><path d="M3 19h18"/><path d="M7 19v-4M12 19v-6M17 19v-8"/></svg>
+      <span>الديون</span>
+    </button>
+    <button type="button" data-view="settings">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+      <span>الإعدادات</span>
+    </button>
+  </nav>
+</div>
+
+<!-- نافذة: عملية (دخل / مصروف) -->
+<dialog id="dlg-tx" class="sheet">
+  <form id="form-tx" novalidate>
+    <div class="sheet-head">
+      <h2 id="tx-title">مصروف جديد</h2>
+      <button type="button" class="x" data-close aria-label="قفل">
+        <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+    <div class="seg big" id="tx-type">
+      <button type="button" data-v="expense" class="on">مصروف</button>
+      <button type="button" data-v="income">دخل</button>
+    </div>
+    <label class="amount-field" id="tx-amount-wrap">
+      <input id="tx-amount" inputmode="decimal" placeholder="0" autocomplete="off" aria-label="المبلغ">
+      <span class="cur" data-cur></span>
+    </label>
+    <p class="hint center">ممكن تكتب 50+30 وهيجمعهم لك</p>
+    <div class="field-label">على إيه؟</div>
+    <div class="cat-grid" id="tx-cats"></div>
+    <div class="row2">
+      <label class="field">
+        <span>التاريخ</span>
+        <input type="date" id="tx-date">
+      </label>
+      <label class="field grow">
+        <span>ملاحظة (اختياري)</span>
+        <input id="tx-note" maxlength="120" placeholder="مثلاً: غدا مع الشباب">
+      </label>
+    </div>
+    <div class="sheet-actions">
+      <button type="button" class="btn danger-ghost" id="tx-del" hidden>مسح</button>
+      <button type="submit" class="btn primary grow">حفظ</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- نافذة: دين / سلفة -->
+<dialog id="dlg-debt" class="sheet">
+  <form id="form-debt" novalidate>
+    <div class="sheet-head">
+      <h2 id="debt-title">دين جديد</h2>
+      <button type="button" class="x" data-close aria-label="قفل">
+        <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+    <div class="seg big" id="debt-dir">
+      <button type="button" data-v="lent" class="on">ليا عند حد</button>
+      <button type="button" data-v="borrowed">عليا لحد</button>
+    </div>
+    <label class="field">
+      <span id="debt-person-label">مين؟</span>
+      <input id="debt-person" list="people" maxlength="40" placeholder="اسم الشخص" autocomplete="off">
+      <datalist id="people"></datalist>
+    </label>
+    <label class="amount-field small" id="debt-amount-wrap">
+      <input id="debt-amount" inputmode="decimal" placeholder="0" autocomplete="off" aria-label="المبلغ">
+      <span class="cur" data-cur></span>
+    </label>
+    <div class="row2">
+      <label class="field">
+        <span>التاريخ</span>
+        <input type="date" id="debt-date">
+      </label>
+      <label class="field">
+        <span>ميعاد السداد (اختياري)</span>
+        <input type="date" id="debt-due">
+      </label>
+    </div>
+    <label class="field">
+      <span>ملاحظة (اختياري)</span>
+      <input id="debt-note" maxlength="120" placeholder="مثلاً: سلفة لحد أول الشهر">
+    </label>
+    <label class="check">
+      <input type="checkbox" id="debt-affects" checked>
+      <span>
+        <b id="debt-affects-label">الفلوس دي خرجت من جيبي</b>
+        <small id="debt-affects-hint">هتتخصم من رصيدك، ولما ترجعلك هتتزوّد تاني.</small>
+      </span>
+    </label>
+    <div class="sheet-actions">
+      <button type="button" class="btn danger-ghost" id="debt-del" hidden>مسح</button>
+      <button type="submit" class="btn primary grow">حفظ</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- نافذة: دفعة سداد -->
+<dialog id="dlg-pay" class="sheet">
+  <form id="form-pay" novalidate>
+    <div class="sheet-head">
+      <h2 id="pay-title">سداد</h2>
+      <button type="button" class="x" data-close aria-label="قفل">
+        <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+    <p class="hint center" id="pay-left"></p>
+    <label class="amount-field small">
+      <input id="pay-amount" inputmode="decimal" placeholder="0" autocomplete="off" aria-label="المبلغ">
+      <span class="cur" data-cur></span>
+    </label>
+    <div class="row2">
+      <label class="field">
+        <span>التاريخ</span>
+        <input type="date" id="pay-date">
+      </label>
+      <label class="field grow">
+        <span>ملاحظة (اختياري)</span>
+        <input id="pay-note" maxlength="80" placeholder="مثلاً: كاش">
+      </label>
+    </div>
+    <div class="sheet-actions">
+      <button type="submit" class="btn primary grow">تسجيل</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- نافذة تأكيد -->
+<dialog id="dlg-confirm" class="sheet mini">
+  <form method="dialog">
+    <p id="cf-msg"></p>
+    <div class="sheet-actions">
+      <button value="cancel" class="btn ghost grow">لأ</button>
+      <button value="ok" class="btn danger grow" id="cf-ok">أيوه</button>
+    </div>
+  </form>
+</dialog>
+
+<input type="file" id="imp-file" accept="application/json,.json" hidden>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="app.js"></script>
+</body>
+</html>
