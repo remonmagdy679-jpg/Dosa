@@ -114,6 +114,7 @@
   <form id="form-tx" novalidate>
     <div class="sheet-head">
       <h2 id="tx-title">مصروف جديد</h2>
+      <button type="button" class="smart-link" id="tx-smart">✨ بالكلام</button>
       <button type="button" class="x" data-close aria-label="قفل">
         <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
       </button>
@@ -129,6 +130,11 @@
     <p class="hint center">ممكن تكتب 50+30 وهيجمعهم لك</p>
     <div class="field-label">على إيه؟</div>
     <div class="cat-grid" id="tx-cats"></div>
+    <label class="field">
+      <span>التفصيل (اختياري)</span>
+      <input id="tx-tag" list="tag-list" maxlength="30" placeholder="مثلاً: أمي، فطار، أوبر" autocomplete="off">
+      <datalist id="tag-list"></datalist>
+    </label>
     <div class="row2">
       <label class="field">
         <span>التاريخ</span>
@@ -142,6 +148,31 @@
     <div class="sheet-actions">
       <button type="button" class="btn danger-ghost" id="tx-del" hidden>مسح</button>
       <button type="submit" class="btn primary grow">حفظ</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- نافذة: الإدخال الذكي -->
+<dialog id="dlg-smart" class="sheet">
+  <form id="form-smart" novalidate>
+    <div class="sheet-head">
+      <h2>✨ سجّل بالكلام</h2>
+      <button type="button" class="x" data-close aria-label="قفل">
+        <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+    <p class="hint">اكتب أو قول اللي صرفته أو اللي دخلك زي ما بتتكلم، والذكاء الاصطناعي هيفصّله ويصنّفه.</p>
+    <div class="smart-in">
+      <textarea id="smart-text" rows="3" maxlength="1500" placeholder="مثلاً: حوّلت لأمي 2000 ويوسف أخويا 4000، وعشا كبدة 150، وقبضت تيبس 40 يورو"></textarea>
+      <button type="button" class="mic" id="smart-mic" aria-label="اتكلم">
+        <svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+      </button>
+    </div>
+    <button type="submit" class="btn primary block" id="smart-go">✨ صنّفها</button>
+    <div id="smart-out"></div>
+    <div class="sheet-actions" id="smart-actions" hidden>
+      <button type="button" class="btn ghost" id="smart-redo">اكتب تاني</button>
+      <button type="button" class="btn primary grow" id="smart-save">سجّل ✓</button>
     </div>
   </form>
 </dialog>

@@ -61,6 +61,7 @@
   function money(n, signed = false) {
     const v = r2(n);
     const sign = v < 0 ? '−' : (signed && v > 0 ? '+' : '');
+    if (S.hide) return `<span class="money hidden-amt"><span class="num">*****</span> <span class="cur">${esc(S.currency)}</span></span>`;
     return `<span class="money"><span class="num">${sign}${nf.format(Math.abs(v))}</span> <span class="cur">${esc(S.currency)}</span></span>`;
   }
   const moneyText = n => `${nf.format(r2(n))} ${S.currency}`;
@@ -100,7 +101,8 @@
   function normalize(d) {
     const out = makeDefaults();
     if (!d || typeof d !== 'object') return out;
-    for (const k of ['currency', 'theme', 'budget', 'opening', 'onboarded', 'pinAsked']) if (k in d) out[k] = d[k];
+    for (const k of ['currency', 'theme', 'budget', 'opening', 'onboarded', 'pinAsked', 'hide']) if (k in d) out[k] = d[k];
+    out.hide = !!out.hide;
     out.pinAsked = !!out.pinAsked;
     out.currency = String(out.currency || 'ج.م').slice(0, 6);
     if (!['auto', 'light', 'dark'].includes(out.theme)) out.theme = 'auto';
@@ -120,7 +122,7 @@
     const okDate = s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s);
     out.transactions = (Array.isArray(d.transactions) ? d.transactions : [])
       .filter(t => t && t.id && (t.type === 'expense' || t.type === 'income') && +t.amount > 0 && okDate(t.date))
-      .map(t => ({ id: String(t.id), type: t.type, amount: r2(t.amount), catId: String(t.catId), date: t.date, note: String(t.note || '').slice(0, 120), at: +t.at || 0 }));
+      .map(t => ({ id: String(t.id), type: t.type, amount: r2(t.amount), catId: String(t.catId), date: t.date, note: String(t.note || '').slice(0, 120), tag: String(t.tag || '').trim().slice(0, 30), at: +t.at || 0 }));
     out.debts = (Array.isArray(d.debts) ? d.debts : [])
       .filter(x => x && x.id && (x.dir === 'lent' || x.dir === 'borrowed') && +x.amount > 0)
       .map(x => ({
@@ -146,7 +148,10 @@
   }
 
   let S = load();
-  const UI = { view: 'home', month: curYM(), txType: 'all', txCat: null, q: '', debtDir: 'lent', showClosed: false, setCatType: 'expense', editCat: null, newIcon: '🏷️' };
+  const EYE = '<svg viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+  const EYE_OFF = '<svg viewBox="0 0 24 24"><path d="M9.9 5.2A9.8 9.8 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-2.6 3.5M6.6 6.6A17 17 0 0 0 2 12s3.6 7 10 7a9.7 9.7 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/><path d="M3 3l18 18"/></svg>';
+  const applyHide = () => document.body.classList.toggle('masked', !!S.hide);
+  const UI = { view: 'home', month: curYM(), txType: 'all', txCat: null, txTag: null, q: '', debtDir: 'lent', showClosed: false, setCatType: 'expense', editCat: null, newIcon: '🏷️' };
 
   /* ---------- calculations ---------- */
   const OTHER_FALLBACK = { id: '', name: 'تانية', icon: '📦', color: '#64748b' };
@@ -160,13 +165,22 @@
     return { inc: r2(inc), exp: r2(exp) };
   }
   function breakdown(list, type) {
-    const m = new Map();
+    const m = new Map(), tg = new Map();
     for (const t of list) if (t.type === type) {
       const c = catById(t.catId, type);
       m.set(c.id, (m.get(c.id) || 0) + t.amount);
+      if (t.tag) {
+        if (!tg.has(c.id)) tg.set(c.id, new Map());
+        const mm = tg.get(c.id);
+        mm.set(t.tag, (mm.get(t.tag) || 0) + t.amount);
+      }
     }
-    return [...m].map(([id, total]) => ({ cat: catById(id, type), total: r2(total) })).sort((a, b) => b.total - a.total);
+    return [...m].map(([id, total]) => ({
+      cat: catById(id, type), total: r2(total),
+      tags: [...(tg.get(id) || [])].map(([tag, v]) => [tag, r2(v)]).sort((a, b) => b[1] - a[1]),
+    })).sort((a, b) => b.total - a.total);
   }
+  const amtText = v => S.hide ? '***' : nf.format(r2(v));
   const paidOf = d => r2(d.payments.reduce((a, p) => a + p.amount, 0));
   const remainingOf = d => Math.max(0, r2(d.amount - paidOf(d)));
   function debtTotals() {
@@ -200,7 +214,7 @@
     const c = catById(t.catId, t.type);
     const sub = [showDate ? dayLabel(t.date) : '', esc(t.note)].filter(Boolean).join(' · ');
     return `<button type="button" class="tx" data-tx="${t.id}">${iconBox(c)}
-      <span class="tx-main"><b>${esc(c.name)}</b>${sub ? `<small>${sub}</small>` : ''}</span>
+      <span class="tx-main"><b>${esc(c.name)}${t.tag ? ` <span class="tagc">${esc(t.tag)}</span>` : ''}</b>${sub ? `<small>${sub}</small>` : ''}</span>
       <span class="tx-amt ${t.type === 'income' ? 'in' : 'out'}">${money(t.type === 'income' ? t.amount : -t.amount, true)}</span></button>`;
   }
 
@@ -222,6 +236,7 @@
     return `<ul class="legend">${items.map(it => `<li><button type="button" data-cat="${it.cat.id}">
       ${iconBox(it.cat)}<span class="nm">${esc(it.cat.name)}</span><span class="am">${money(it.total)}</span>
       <span class="lbar"><i style="width:${(it.total / max) * 100}%;background:${it.cat.color}"></i></span><span class="pc">${pct(it.total / total)}</span>
+      ${it.tags?.length ? `<span class="tg">${it.tags.slice(0, 4).map(([g, v]) => `${esc(g)} <b>${amtText(v)}</b>`).join(' · ')}${it.tags.length > 4 ? ` · +${it.tags.length - 4}` : ''}</span>` : ''}
     </button></li>`).join('')}</ul>`;
   }
 
@@ -295,7 +310,7 @@
 
     const net = r2(cash + lent - borrowed);
     h += `<section class="hero">
-      <div class="hero-label">الفلوس اللي معاك دلوقتي</div>
+      <div class="hero-top"><div class="hero-label">الفلوس اللي معاك دلوقتي</div><button type="button" class="eye" id="toggle-hide" aria-label="${S.hide ? 'إظهار المبالغ' : 'إخفاء المبالغ'}">${S.hide ? EYE_OFF : EYE}</button></div>
       <div class="hero-amt">${money(cash)}</div>
       ${lent || borrowed ? `<div class="hero-net">لو كل الديون اتسددت: ${money(net)}</div>` : ''}
       <div class="hero-chips">
@@ -305,6 +320,7 @@
       <div class="hero-actions">
         <button type="button" class="btn-in" data-add="income">+ دخل</button>
         <button type="button" class="btn-out" data-add="expense">− مصروف</button>
+        <button type="button" class="btn-ai" id="open-smart">✨ سجّل بالكلام — والذكاء الاصطناعي يصنّف</button>
       </div></section>`;
 
     const diff = r2(inc - exp);
@@ -342,19 +358,35 @@
     const all = sums(list);
     if (UI.txType !== 'all') list = list.filter(t => t.type === UI.txType);
     if (UI.txCat) list = list.filter(t => catById(t.catId, t.type).id === UI.txCat);
+    const catList_ = list;
+    if (UI.txCat && UI.txTag) list = list.filter(t => (t.tag || '__none') === UI.txTag);
     const q = UI.q.trim().toLowerCase();
-    if (q) list = list.filter(t => t.note.toLowerCase().includes(q) || catById(t.catId, t.type).name.toLowerCase().includes(q) || String(t.amount).includes(q));
+    if (q) list = list.filter(t => t.note.toLowerCase().includes(q) || t.tag.toLowerCase().includes(q) || catById(t.catId, t.type).name.toLowerCase().includes(q) || String(t.amount).includes(q));
     list.sort((a, b) => b.date.localeCompare(a.date) || b.at - a.at);
 
     $$('#tx-filter button').forEach(b => b.classList.toggle('on', b.dataset.v === UI.txType));
     const fc = UI.txCat ? S.categories.find(c => c.id === UI.txCat) : null;
-    $('#tx-catfilter').innerHTML = fc ? `<button type="button" class="filter-chip" id="clear-cat">${esc(fc.icon)} ${esc(fc.name)} <span aria-hidden="true">✕</span></button>` : '';
+    $('#tx-catfilter').innerHTML = fc ? `<button type="button" class="filter-chip" id="clear-cat">${esc(fc.icon)} ${esc(fc.name)} <span aria-hidden="true">✕</span></button>`
+      + (UI.txTag ? ` <button type="button" class="filter-chip" id="clear-tag">${UI.txTag === '__none' ? 'من غير تفصيل' : esc(UI.txTag)} <span aria-hidden="true">✕</span></button>` : '') : '';
+    let tagCard = '';
+    if (fc) {
+      const m = new Map();
+      for (const t of catList_) { const k = t.tag || '__none'; const v = m.get(k) || { total: 0, n: 0 }; v.total += t.amount; v.n++; m.set(k, v); }
+      const rows = [...m].sort((a, b) => b[1].total - a[1].total);
+      if (rows.length > 1 || (rows[0] && rows[0][0] !== '__none')) {
+        const max = rows[0][1].total || 1;
+        tagCard = `<section class="card tagcard"><div class="card-head"><h3>${esc(fc.icon)} تفصيل ${esc(fc.name)}</h3><small>${monthName(UI.month)}</small></div>
+          ${rows.map(([k, v]) => `<button type="button" class="tagrow ${UI.txTag === k ? 'on' : ''}" data-tag="${esc(k)}">
+            <span class="nm">${k === '__none' ? '<i>من غير تفصيل</i>' : esc(k)}</span><span class="am">${money(v.total)}</span>
+            <span class="lbar"><i style="width:${(v.total / max) * 100}%;background:${fc.color}"></i></span><span class="pc">${opsCount(v.n)}</span></button>`).join('')}</section>`;
+      }
+    }
 
     const filtered = sums(list);
     const isFiltered = UI.txType !== 'all' || UI.txCat || q;
     $('#tx-summary').innerHTML = `<div class="sum-row">
       <div class="stat in"><span>${isFiltered ? 'دخل (النتايج)' : `دخل ${monthName(UI.month)}`}</span><b>${money(isFiltered ? filtered.inc : all.inc)}</b></div>
-      <div class="stat out"><span>${isFiltered ? 'مصاريف (النتايج)' : `مصاريف ${monthName(UI.month)}`}</span><b>${money(isFiltered ? filtered.exp : all.exp)}</b></div></div>`;
+      <div class="stat out"><span>${isFiltered ? 'مصاريف (النتايج)' : `مصاريف ${monthName(UI.month)}`}</span><b>${money(isFiltered ? filtered.exp : all.exp)}</b></div></div>${tagCard}`;
 
     if (!list.length) {
       $('#tx-list').innerHTML = `<div class="card">${empty(isFiltered ? 'مفيش نتايج' : `مفيش عمليات في ${monthLabel(UI.month)}`, '🔍')}</div>`;
@@ -480,7 +512,7 @@
         <p class="muted" id="install-text">أندرويد (Chrome): من القائمة ⋮ اختار «تثبيت التطبيق» أو «إضافة للشاشة الرئيسية».<br>آيفون (Safari): زرار المشاركة ⬆️ ← «إضافة إلى الشاشة الرئيسية».</p>
         <button type="button" class="btn primary block" id="install-btn" hidden style="margin-top:10px">ثبّت التطبيق</button>
       </section>
-      <p class="about">${APP} · v1.2 · شغال من غير نت</p>`;
+      <p class="about">${APP} · v1.3 · شغال من غير نت</p>`;
     $('#install-btn').hidden = !deferredInstall;
   }
 
@@ -559,8 +591,12 @@
     $('#tx-amount-wrap').classList.toggle('income', txType === 'income');
     if (!editTx) $('#tx-title').textContent = txType === 'income' ? 'دخل جديد' : 'مصروف جديد';
     $('.field-label', $('#form-tx')).textContent = txType === 'income' ? 'جه منين؟' : 'على إيه؟';
+    paintTagList();
     $('#tx-cats').innerHTML = S.categories.filter(c => c.type === txType).map(c =>
       `<button type="button" class="cat ${c.id === txCat ? 'on' : ''}" data-c="${c.id}" style="--c:${c.color}"><span>${esc(c.icon)}</span><small>${esc(c.name)}</small></button>`).join('');
+  }
+  function paintTagList() {
+    $('#tag-list').innerHTML = txCat ? tagsFor(txCat).map(g => `<option value="${esc(g)}">`).join('') : '';
   }
   function openTx(id, type = 'expense') {
     const t = id ? S.transactions.find(x => x.id === id) : null;
@@ -571,6 +607,7 @@
     $('#tx-amount').value = t ? t.amount : '';
     $('#tx-date').value = t ? t.date : defaultDate();
     $('#tx-note').value = t ? t.note : '';
+    $('#tx-tag').value = t ? t.tag : '';
     $('#tx-del').hidden = !t;
     paintTxForm();
     openDlg('#dlg-tx');
@@ -650,9 +687,9 @@
   }
   function exportCSV() {
     const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    const rows = [['التاريخ', 'النوع', 'التصنيف', 'المبلغ', 'ملاحظة']];
+    const rows = [['التاريخ', 'النوع', 'التصنيف', 'التفصيل', 'المبلغ', 'ملاحظة']];
     [...S.transactions].sort((a, b) => a.date.localeCompare(b.date)).forEach(t => {
-      rows.push([t.date, t.type === 'income' ? 'دخل' : 'مصروف', catById(t.catId, t.type).name, t.type === 'income' ? t.amount : -t.amount, t.note]);
+      rows.push([t.date, t.type === 'income' ? 'دخل' : 'مصروف', catById(t.catId, t.type).name, t.tag, t.type === 'income' ? t.amount : -t.amount, t.note]);
     });
     if (S.debts.length) {
       rows.push([]);
@@ -852,7 +889,7 @@
   const nn = x => nf.format(r2(x));
   const daysInMonth = ym => { const [y, m] = ym.split('-').map(Number); return new Date(y, m, 0).getDate(); };
   function catList(items, total) {
-    return items.map(it => `${it.cat.name} ${nn(it.total)}${total ? ` (${pct(it.total / total)})` : ''}`).join('، ') || 'مفيش';
+    return items.map(it => `${it.cat.name} ${nn(it.total)}${total ? ` (${pct(it.total / total)})` : ''}${it.tags?.length ? ` [${it.tags.slice(0, 6).map(([g, v]) => `${g} ${nn(v)}`).join('، ')}]` : ''}`).join('، ') || 'مفيش';
   }
   function financeContext() {
     const ym = curYM();
@@ -1179,6 +1216,233 @@ ${financeContext()}`;
   }
   function autosize(ta) { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 130) + 'px'; }
 
+  /* ---------- الإدخال الذكي بالكلام (Gemini بيصنّف) ---------- */
+  const SMART_SCHEMA = {
+    type: 'OBJECT',
+    properties: {
+      items: {
+        type: 'ARRAY',
+        items: {
+          type: 'OBJECT',
+          properties: {
+            type: { type: 'STRING', enum: ['expense', 'income'] },
+            amount: { type: 'NUMBER' },
+            category: { type: 'STRING' },
+            newCategoryIcon: { type: 'STRING' },
+            tag: { type: 'STRING' },
+            note: { type: 'STRING' },
+            date: { type: 'STRING' },
+            currency: { type: 'STRING' },
+          },
+          required: ['type', 'amount', 'category'],
+        },
+      },
+      question: { type: 'STRING' },
+    },
+    required: ['items'],
+  };
+  const SAME_CURRENCY = /^(|EGP|LE|L\.E|ج\.?م|جنيه|جنية)$/i;
+  let smartItems = [];
+
+  function tagsFor(catId) {
+    const m = new Map();
+    for (const t of S.transactions) {
+      if (!t.tag || catById(t.catId, t.type).id !== catId) continue;
+      m.set(t.tag, (m.get(t.tag) || 0) + 1);
+    }
+    return [...m].sort((a, b) => b[1] - a[1]).map(x => x[0]);
+  }
+  function smartPrompt() {
+    const catsOf = type => S.categories.filter(c => c.type === type).map(c => c.name).join('، ');
+    const tagLines = S.categories.map(c => { const tg = tagsFor(c.id).slice(0, 12); return tg.length ? `- ${c.name}: ${tg.join('، ')}` : ''; }).filter(Boolean).join('\n');
+    return `إنت بتحوّل كلام صاحب تطبيق مصاريف (بالعامية المصرية) لعمليات مالية منظمة.
+النهارده: ${today()} (${DAYS[new Date().getDay()]}). عملة التطبيق: ${S.currency}.
+
+التصنيفات الموجودة:
+- مصاريف: ${catsOf('expense')}
+- دخل: ${catsOf('income')}
+${tagLines ? `\nالتفاصيل اللي اتسجلت قبل كده في كل تصنيف (استخدمها بنفس الكتابة لو نفس الحاجة):\n${tagLines}\n` : ''}
+القواعد:
+- طلّع كل مبلغ في عملية لوحده.
+- type: «expense» لأي فلوس خرجت (شراء، دفع، فاتورة، تحويل لحد، هدية...)، و«income» لأي فلوس دخلت (مرتب، قبضت، عمولة، تيبس، حد حوّلي...).
+- category: لازم تكون اسم تصنيف من اللي فوق بنفس الكتابة بالظبط ومن نفس النوع. لو مفيش تصنيف مناسب خالص، اقترح اسم جديد قصير وحط له إيموجي واحد في newCategoryIcon.
+- أمثلة: الفلوس والتحويلات للأهل والقرايب (أمي، بابا، أخويا، أختي، مراتي، ولادي...) ← «العيلة». أي أكل أو شرب أو مطعم أو قهوة ← «أكل وشرب».
+- tag: تفصيل قصير (كلمة أو اتنين) بيجمّع الحاجات المتشابهة جوه التصنيف:
+  • للأشخاص: اسم الشخص لو اتذكر (يوسف)، وإلا صلة القرابة (أمي، بابا).
+  • للأكل: الوجبة أو النوع (فطار، غدا، عشا، قهوة، سناكس).
+  • للمواصلات: الوسيلة (أوبر، بنزين، ميكروباص). للفواتير: نوعها (كهربا، مية، غاز).
+  • للدخل: المصدر (اسم الرحلة أو الشغلانة أو العميل).
+- note: الوصف باختصار زي ما قاله (مثلاً «كبدة»، «تحويل فودافون كاش»). سيبه فاضي لو مفيش جديد عن الـ tag.
+- date: بصيغة YYYY-MM-DD لو قال يوم معيّن أو «امبارح»، غير كده النهارده.
+- currency: سيبها فاضية لو المبلغ بعملة التطبيق. لو ذكر عملة تانية (يورو، دولار...) اكتب كودها (EUR، USD) وسيب المبلغ زي ما قاله.
+- الأرقام العربية (١٢٣) حوّلها لأرقام عادية. «ألف» = 1000، «ميت» = 100، «مية وخمسين» = 150، «ربع» و«نص» حسب الكلام.
+- لو مفيش أي مبلغ في الكلام، رجّع items فاضية واكتب في question سؤال قصير.`;
+  }
+  async function geminiJSON(sys, user, schema) {
+    const mk = withSchema => JSON.stringify({
+      systemInstruction: { parts: [{ text: sys }] },
+      contents: [{ role: 'user', parts: [{ text: user }] }],
+      generationConfig: withSchema
+        ? { temperature: 0.2, responseMimeType: 'application/json', responseSchema: schema }
+        : { temperature: 0.2 },
+    });
+    const call = async (model, body) => {
+      try {
+        return await fetch(`${GEMINI}/models/${encodeURIComponent(model)}:generateContent`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': AI.key }, body,
+        });
+      } catch (e) { throw netError(); }
+    };
+    let model = AI.model || FALLBACK_MODEL;
+    let res = await call(model, mk(true));
+    if (res.status === 404) {
+      try {
+        const list = await listModels(AI.key);
+        const next = bestModel(list);
+        AI.models = list;
+        if (next && next !== model) { model = AI.model = next; saveAI(); res = await call(model, mk(true)); }
+      } catch (e) { /* keep original error */ }
+    }
+    if (res.status === 400) {
+      // لو الموديل مش بيدعم الـ schema نجرّب من غيره (إلا لو المشكلة في المفتاح)
+      const err = await aiFail(res.clone());
+      if (/المفتاح/.test(err.message)) throw err;
+      res = await call(model, JSON.stringify({ ...JSON.parse(mk(false)), systemInstruction: { parts: [{ text: sys + '\n\nرجّع JSON بس بالشكل ده: {"items":[{"type":"expense","amount":0,"category":"","newCategoryIcon":"","tag":"","note":"","date":"","currency":""}],"question":""}' }] } }));
+    }
+    if (!res.ok) throw await aiFail(res);
+    const j = await res.json();
+    const text = (j.candidates?.[0]?.content?.parts || []).filter(p => p.text && !p.thought).map(p => p.text).join('');
+    try { return JSON.parse(text); } catch (e) { /* try to extract */ }
+    const m = text.match(/\{[\s\S]*\}/);
+    if (m) { try { return JSON.parse(m[0]); } catch (e) { /* ignore */ } }
+    throw new AIError('مفهمتش رد Gemini، جرّب تاني.', 0);
+  }
+  function guessCat(type, name) {
+    name = String(name || '').trim();
+    const cats = S.categories.filter(c => c.type === type);
+    return cats.find(c => c.name === name) || (name && cats.find(c => c.name.includes(name) || name.includes(c.name))) || null;
+  }
+  function normalizeSmart(it) {
+    if (!it || typeof it !== 'object') return null;
+    const type = it.type === 'income' ? 'income' : 'expense';
+    const amount = parseAmount(it.amount);
+    if (!(amount > 0)) return null;
+    const name = String(it.category || '').trim().slice(0, 30);
+    const cat = guessCat(type, name);
+    const other = S.categories.find(c => c.type === type && c.fixed);
+    const currency = String(it.currency || '').trim().toUpperCase().slice(0, 5);
+    return {
+      type, amount,
+      catKey: cat ? cat.id : (name ? 'new:' + name : other.id),
+      newIcon: String(it.newCategoryIcon || '🏷️').trim().slice(0, 8) || '🏷️',
+      tag: String(it.tag || '').trim().slice(0, 30),
+      note: String(it.note || '').trim().slice(0, 120),
+      date: /^\d{4}-\d{2}-\d{2}$/.test(it.date || '') ? it.date : today(),
+      currency: SAME_CURRENCY.test(currency) ? '' : currency,
+    };
+  }
+  function openSmart() {
+    if (!AI.key) { toast('وصّل المستشار بـ Gemini الأول (مجاني)'); return nav('ai'); }
+    smartItems = [];
+    $('#smart-text').value = '';
+    paintSmart();
+    openDlg('#dlg-smart');
+    setTimeout(() => $('#smart-text').focus(), 80);
+  }
+  function paintSmart() {
+    const has = smartItems.length > 0;
+    $('#smart-actions').hidden = !has;
+    $('#smart-go').hidden = has;
+    if (!has) { $('#smart-out').innerHTML = ''; return; }
+    $('#smart-out').innerHTML = `<div class="field-label">راجع قبل ما تسجّل — تقدر تعدّل أي حاجة</div>` + smartItems.map((it, i) => {
+      const opts = S.categories.filter(c => c.type === it.type)
+        .map(c => `<option value="${c.id}" ${c.id === it.catKey ? 'selected' : ''}>${esc(c.icon)} ${esc(c.name)}</option>`).join('')
+        + (it.catKey.startsWith('new:') ? `<option value="${esc(it.catKey)}" selected>${esc(it.newIcon)} ${esc(it.catKey.slice(4))} (تصنيف جديد)</option>` : '');
+      const meta = [it.date !== today() ? dayLabel(it.date) : '', esc(it.note)].filter(Boolean).join(' · ');
+      return `<div class="sitem ${it.type === 'income' ? 'in' : 'out'}">
+        <div class="srow">
+          <button type="button" class="stype" data-stype="${i}" title="غيّر النوع">${it.type === 'income' ? '+ دخل' : '− مصروف'}</button>
+          <select class="scat" data-i="${i}" aria-label="التصنيف">${opts}</select>
+          <button type="button" class="sdel" data-sdel="${i}" aria-label="شيل العملية دي">×</button>
+        </div>
+        <div class="srow">
+          <input class="samt" data-i="${i}" inputmode="decimal" value="${it.amount}" aria-label="المبلغ">
+          <input class="stag" data-i="${i}" value="${esc(it.tag)}" maxlength="30" placeholder="التفصيل (أمي، فطار...)" aria-label="التفصيل">
+        </div>
+        ${meta ? `<small class="snote">${meta}</small>` : ''}
+        ${it.currency ? `<small class="swarn">⚠️ المبلغ ده بالـ ${esc(it.currency)} — عدّله بالـ ${esc(S.currency)}</small>` : ''}
+      </div>`;
+    }).join('');
+    const n = smartItems.length;
+    $('#smart-save').textContent = n === 1 ? 'سجّلها ✓' : `سجّل الـ ${n} ✓`;
+  }
+  async function runSmart() {
+    const text = $('#smart-text').value.trim();
+    if (!text) return invalid('#smart-text', 'اكتب اللي صرفته أو اللي دخلك');
+    const btn = $('#smart-go');
+    btn.disabled = true;
+    btn.innerHTML = 'بصنّف <span class="typing light"><i></i><i></i><i></i></span>';
+    try {
+      const out = await geminiJSON(smartPrompt(), text, SMART_SCHEMA);
+      smartItems = (Array.isArray(out.items) ? out.items : []).map(normalizeSmart).filter(Boolean).slice(0, 30);
+      if (!smartItems.length) toast(out.question || 'مالقيتش مبالغ — اكتب المبلغ جنب كل حاجة');
+    } catch (e) {
+      toast(e.message || 'حصلت مشكلة');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '✨ صنّفها';
+      paintSmart();
+    }
+  }
+  function addCategory(type, name, icon) {
+    const usedColors = new Set(S.categories.filter(c => c.type === type).map(c => c.color));
+    const color = [...EXP_COLORS, ...EXTRA_COLORS].find(c => !usedColors.has(c)) || EXTRA_COLORS[S.categories.length % EXTRA_COLORS.length];
+    const cat = { id: uid(), type, name, icon: icon || '🏷️', color, fixed: false };
+    const idx = S.categories.findIndex(c => c.type === type && c.fixed);
+    if (idx >= 0) S.categories.splice(idx, 0, cat); else S.categories.push(cat);
+    return cat;
+  }
+  function saveSmart() {
+    if (!smartItems.length) return;
+    if (smartItems.some(it => !(it.amount > 0))) return invalid('#smart-out', 'فيه مبلغ ناقص');
+    for (const it of smartItems) {
+      let catId = it.catKey;
+      if (catId.startsWith('new:')) {
+        const name = catId.slice(4);
+        catId = (S.categories.find(c => c.type === it.type && c.name === name) || addCategory(it.type, name, it.newIcon)).id;
+      }
+      S.transactions.push({ id: uid(), type: it.type, amount: it.amount, catId, tag: it.tag, note: it.note, date: it.date, at: Date.now() });
+    }
+    const n = smartItems.length;
+    smartItems = [];
+    S.onboarded = true;
+    save();
+    closeDlg('#dlg-smart');
+    render();
+    toast(n === 1 ? 'اتسجلت ✓' : `اتسجل ${opsCount(n)} ✓`);
+  }
+
+  /* المايك (لو المتصفح بيدعمه) */
+  const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  let rec = null;
+  function toggleMic() {
+    if (!SpeechRec) return;
+    if (rec) { rec.stop(); return; }
+    const ta = $('#smart-text');
+    const base = ta.value.trim() ? ta.value.trim() + ' ' : '';
+    rec = new SpeechRec();
+    rec.lang = 'ar-EG';
+    rec.interimResults = true;
+    rec.onresult = e => { let s = ''; for (const r of e.results) s += r[0].transcript; ta.value = base + s; };
+    rec.onerror = e => {
+      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') toast('اسمح للتطبيق يستخدم المايك');
+      else if (e.error !== 'aborted' && e.error !== 'no-speech') toast('المايك مش شغال دلوقتي، اكتب بالكيبورد');
+    };
+    rec.onend = () => { rec = null; $('#smart-mic').classList.remove('on'); };
+    $('#smart-mic').classList.add('on');
+    try { rec.start(); } catch (e) { rec = null; $('#smart-mic').classList.remove('on'); }
+  }
+
   /* ---------- events ---------- */
   document.addEventListener('click', async e => {
     const t = e.target.closest('button, a');
@@ -1188,6 +1452,15 @@ ${financeContext()}`;
     if (ds.k) return padKey(ds.k);
     if (ds.aiAsk) return startAsk(ds.aiAsk);
     if (ds.quick) { const q = QUICK.find(x => x.id === ds.quick); return q && askAI(q.prompt); }
+    if (ds.stype) {
+      const it = smartItems[+ds.stype];
+      it.type = it.type === 'income' ? 'expense' : 'income';
+      const g = it.catKey.startsWith('new:') ? null : guessCat(it.type, (S.categories.find(c => c.id === it.catKey) || {}).name);
+      it.catKey = (g || S.categories.find(c => c.type === it.type && c.fixed)).id;
+      return paintSmart();
+    }
+    if (ds.sdel) { smartItems.splice(+ds.sdel, 1); return paintSmart(); }
+    if (ds.tag && t.closest('.tagcard')) { UI.txTag = UI.txTag === ds.tag ? null : ds.tag; return renderTx(); }
     if (ds.retry) {
       const i = +ds.retry, prev = AI.chat[i - 1];
       if (aiBusy || !prev || prev.role !== 'user') return;
@@ -1199,7 +1472,7 @@ ${financeContext()}`;
     if (ds.add) return openTx(null, ds.add);
     if (ds.go) { if (ds.dir) UI.debtDir = ds.dir; return nav(ds.go); }
     if (ds.tx) return openTx(ds.tx);
-    if (ds.cat && t.closest('.legend')) { UI.txCat = ds.cat; UI.txType = 'all'; return nav('tx'); }
+    if (ds.cat && t.closest('.legend')) { UI.txCat = ds.cat; UI.txTag = null; UI.txType = 'all'; return nav('tx'); }
     if (ds.month) { UI.month = ds.month; return render(); }
     if ('close' in ds) return t.closest('dialog').close();
 
@@ -1207,7 +1480,13 @@ ${financeContext()}`;
       case 'm-prev': UI.month = shiftMonth(UI.month, -1); return render();
       case 'm-next': UI.month = shiftMonth(UI.month, 1); return render();
       case 'm-label': UI.month = curYM(); return render();
-      case 'clear-cat': UI.txCat = null; return renderTx();
+      case 'clear-cat': UI.txCat = null; UI.txTag = null; return renderTx();
+      case 'clear-tag': UI.txTag = null; return renderTx();
+      case 'open-smart': return openSmart();
+      case 'tx-smart': closeDlg('#dlg-tx'); return openSmart();
+      case 'smart-mic': return toggleMic();
+      case 'smart-redo': smartItems = []; paintSmart(); return $('#smart-text').focus();
+      case 'smart-save': return saveSmart();
       case 'opening-save': {
         const v = parseAmount($('#opening-in').value);
         if (!(v >= 0)) return invalid('#opening-in', 'اكتب رقم صحيح');
@@ -1255,6 +1534,7 @@ ${financeContext()}`;
       case 'ai-clear-chat':
         if (aiBusy) return;
         AI.chat = []; saveAI(); render(); return toast('بدأنا محادثة جديدة');
+      case 'toggle-hide': S.hide = !S.hide; save(); applyHide(); render(); return toast(S.hide ? 'المبالغ اتخفت 🙈' : 'المبالغ ظاهرة 👀');
       case 'cat-save': return saveCategory();
       case 'cat-cancel': UI.editCat = null; return renderSettings();
       case 'install-btn':
@@ -1263,7 +1543,7 @@ ${financeContext()}`;
     }
 
     if (t.closest('#tx-type')) { txType = ds.v; if (!editTx || editTx.type !== txType) txCat = null; else txCat = catById(editTx.catId, txType).id; return paintTxForm(); }
-    if (ds.c && t.closest('#tx-cats')) { txCat = ds.c; $$('#tx-cats .cat').forEach(b => b.classList.toggle('on', b.dataset.c === txCat)); return; }
+    if (ds.c && t.closest('#tx-cats')) { txCat = ds.c; $$('#tx-cats .cat').forEach(b => b.classList.toggle('on', b.dataset.c === txCat)); paintTagList(); return; }
     if (t.closest('#debt-dir')) { debtDir = ds.v; return paintDebtForm(); }
     if (t.closest('#tx-filter')) { UI.txType = ds.v; return renderTx(); }
     if (ds.dir && t.closest('#debt-sum')) { UI.debtDir = ds.dir; return renderDebts(); }
@@ -1318,12 +1598,7 @@ ${financeContext()}`;
       UI.editCat = null;
       toast('اتعدّل ✓');
     } else {
-      const usedColors = new Set(S.categories.filter(c => c.type === UI.setCatType).map(c => c.color));
-      const color = [...EXP_COLORS, ...EXTRA_COLORS].find(c => !usedColors.has(c)) || EXTRA_COLORS[S.categories.length % EXTRA_COLORS.length];
-      const list = S.categories;
-      const fixedIdx = list.findIndex(c => c.type === UI.setCatType && c.fixed);
-      const cat = { id: uid(), type: UI.setCatType, name, icon, color, fixed: false };
-      if (fixedIdx >= 0) list.splice(fixedIdx, 0, cat); else list.push(cat);
+      addCategory(UI.setCatType, name, icon);
       UI.newIcon = '🏷️';
       toast('اتضاف ✓');
     }
@@ -1337,6 +1612,7 @@ ${financeContext()}`;
     else if (t.id === 'set-opening') { const v = t.value.trim() ? parseAmount(t.value) : 0; if (isNaN(v)) return invalid('#set-opening', 'اكتب رقم صحيح'); S.opening = v; S.onboarded = true; save(); toast('اتحفظ ✓'); }
     else if (t.id === 'imp-file') importFile(t);
     else if (t.id === 'ai-model') { AI.model = t.value; saveAI(); toast('الموديل اتغيّر ✓'); }
+    else if (t.classList.contains('scat')) { smartItems[+t.dataset.i].catKey = t.value; }
     else if (t.id === 'ai-about') { AI.about = t.value.trim().slice(0, 600); saveAI(); toast('اتحفظ ✓ المستشار هياخده في اعتباره'); }
   });
 
@@ -1388,6 +1664,15 @@ ${financeContext()}`;
     askAI(v);
   });
   $('#ai-input').addEventListener('input', e => autosize(e.target));
+  $('#smart-out').addEventListener('input', e => {
+    const t = e.target, it = smartItems[+t.dataset.i];
+    if (!it) return;
+    if (t.classList.contains('samt')) { it.amount = parseAmount(t.value); it.currency = ''; }
+    else if (t.classList.contains('stag')) it.tag = t.value.trim().slice(0, 30);
+  });
+  $('#form-smart').addEventListener('submit', e => { e.preventDefault(); runSmart(); });
+  $('#dlg-smart').addEventListener('close', () => { if (rec) rec.stop(); });
+  if (!SpeechRec) $('#smart-mic').hidden = true;
 
   $('#form-tx').addEventListener('submit', e => {
     e.preventDefault();
@@ -1396,9 +1681,10 @@ ${financeContext()}`;
     if (!txCat) return invalid('#tx-cats', txType === 'income' ? 'اختار الدخل جه منين' : 'اختار صرفت على إيه');
     const date = $('#tx-date').value || today();
     const note = $('#tx-note').value.trim().slice(0, 120);
+    const tag = $('#tx-tag').value.trim().slice(0, 30);
     const wasEdit = !!editTx;
-    if (editTx) Object.assign(editTx, { type: txType, amount, catId: txCat, date, note });
-    else S.transactions.push({ id: uid(), type: txType, amount, catId: txCat, date, note, at: Date.now() });
+    if (editTx) Object.assign(editTx, { type: txType, amount, catId: txCat, date, note, tag });
+    else S.transactions.push({ id: uid(), type: txType, amount, catId: txCat, date, note, tag, at: Date.now() });
     S.onboarded = true;
     save();
     closeDlg('#dlg-tx');
@@ -1474,6 +1760,7 @@ ${financeContext()}`;
 
   /* ---------- start ---------- */
   applyTheme();
+  applyHide();
   go(location.hash.slice(1) || 'home');
   if (LOCK) lockNow();
 })();
