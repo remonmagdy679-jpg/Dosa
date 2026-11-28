@@ -3,15 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>فلوسي</title>
-<meta name="description" content="فلوسي — سجّل دخلك ومصاريفك واعرف فلوسك بتروح فين، وتابع الفلوس اللي ليك واللي عليك.">
+<title>أبو حنان</title>
+<meta name="description" content="أبو حنان — سجّل دخلك ومصاريفك واعرف فلوسك بتروح فين، وتابع الفلوس اللي ليك واللي عليك.">
 <meta name="theme-color" content="#f3f6f4">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="فلوسي">
+<meta name="apple-mobile-web-app-title" content="أبو حنان">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -23,7 +23,7 @@
   <header class="top">
     <div class="brand">
       <img src="icon.svg" alt="" width="30" height="30">
-      <h1 id="top-title">فلوسي</h1>
+      <h1 id="top-title">أبو حنان</h1>
     </div>
     <div class="month-nav" id="month-nav">
       <button type="button" id="m-prev" class="icon-btn" aria-label="الشهر اللي فات">
@@ -219,6 +219,34 @@
     </div>
   </form>
 </dialog>
+
+<!-- شاشة القفل -->
+<div class="lock" id="lock" hidden>
+  <div class="lock-in">
+    <img src="icon.svg" alt="" width="64" height="64" class="lock-logo">
+    <h2 id="lock-title">أهلاً يا أبو حنان</h2>
+    <p id="lock-sub">اكتب الرقم السري</p>
+    <div class="dots" id="lock-dots"><i></i><i></i><i></i><i></i></div>
+    <p class="lock-msg" id="lock-msg" aria-live="polite"></p>
+    <div class="keypad" id="keypad">
+      <button type="button" data-k="1">1</button>
+      <button type="button" data-k="2">2</button>
+      <button type="button" data-k="3">3</button>
+      <button type="button" data-k="4">4</button>
+      <button type="button" data-k="5">5</button>
+      <button type="button" data-k="6">6</button>
+      <button type="button" data-k="7">7</button>
+      <button type="button" data-k="8">8</button>
+      <button type="button" data-k="9">9</button>
+      <button type="button" data-k="forgot" class="kp-text" id="kp-forgot">نسيت؟</button>
+      <button type="button" data-k="0">0</button>
+      <button type="button" data-k="back" class="kp-text" aria-label="امسح رقم">
+        <svg viewBox="0 0 24 24"><path d="M21 5H9l-6 7 6 7h12a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1z"/><path d="M13 9.5l5 5M18 9.5l-5 5"/></svg>
+      </button>
+    </div>
+    <button type="button" class="lock-cancel" id="lock-cancel" hidden>إلغاء</button>
+  </div>
+</div>
 
 <input type="file" id="imp-file" accept="application/json,.json" hidden>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>

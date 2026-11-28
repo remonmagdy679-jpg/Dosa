@@ -441,7 +441,7 @@ svg { display: block; }
 .set-row:first-of-type { border-top: 0; }
 .set-row > span { font-weight: 500; }
 .set-row small { display: block; color: var(--muted); font-size: 12px; font-weight: 400; }
-.set-row input { width: 110px; flex: none; text-align: center; }
+.set .set-row input { width: 110px; flex: none; text-align: center; }
 .quick { display: flex; gap: 6px; }
 .quick button {
   min-width: 42px; padding: 6px 10px; border-radius: 10px;
@@ -461,7 +461,7 @@ svg { display: block; }
 .cat-chip.on { border-color: var(--brand); background: var(--brand-soft); }
 .cat-chip .del { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; color: var(--muted); font-size: 16px; line-height: 1; }
 .cat-chip .del:hover { background: var(--out-soft); color: var(--out); }
-.cat-chip .lock { width: 22px; text-align: center; opacity: .4; font-size: 11px; }
+.cat-chip .fixed-ic { width: 22px; text-align: center; opacity: .4; font-size: 11px; }
 .add-cat { display: grid; grid-template-columns: 52px 1fr auto; gap: 8px; }
 .add-cat .emo { font-size: 22px; text-align: center; padding: 0; }
 .emoji-row { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
@@ -694,3 +694,60 @@ dialog.sheet.mini form { padding-top: 22px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ===== شاشة القفل ===== */
+body.locked .app { visibility: hidden; }
+.lock {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: calc(20px + env(safe-area-inset-top)) 16px calc(20px + env(safe-area-inset-bottom));
+  color: #fff;
+  background:
+    radial-gradient(120% 80% at 100% 0%, rgba(45, 212, 191, .35), transparent 60%),
+    linear-gradient(160deg, #0f766e, #0a3532);
+  overflow-y: auto;
+}
+.lock-in { width: 100%; max-width: 340px; display: flex; flex-direction: column; align-items: center; text-align: center; }
+.lock-logo { border-radius: 18px; box-shadow: 0 10px 30px rgba(0, 0, 0, .25); margin-bottom: 14px; }
+.lock h2 { font-family: 'Alexandria', sans-serif; font-size: 22px; font-weight: 700; }
+.lock p { opacity: .85; font-size: 15px; }
+.dots { display: flex; gap: 18px; margin: 22px 0 6px; direction: ltr; }
+.dots i { width: 15px; height: 15px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, .75); transition: background .12s; }
+.dots i.on { background: #fff; border-color: #fff; }
+.lock .lock-msg { min-height: 24px; font-size: 14px; font-weight: 600; color: #fecdd3; opacity: 1; }
+.keypad { display: grid; grid-template-columns: repeat(3, 76px); gap: 14px 24px; direction: ltr; margin-top: 8px; }
+.keypad button {
+  width: 76px; height: 76px;
+  border-radius: 50%;
+  display: grid; place-items: center;
+  background: rgba(255, 255, 255, .13);
+  color: #fff;
+  font-family: 'Alexandria', sans-serif;
+  font-size: 28px;
+  font-weight: 500;
+  -webkit-user-select: none; user-select: none;
+  touch-action: manipulation;
+}
+.keypad button:active { background: rgba(255, 255, 255, .32); }
+.keypad .kp-text { background: none; font-family: inherit; font-size: 14px; font-weight: 600; }
+.keypad .kp-text svg { width: 28px; height: 28px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.keypad button:disabled { visibility: hidden; }
+.lock-cancel { margin-top: 18px; color: #fff; opacity: .85; font-weight: 600; padding: 8px 16px; }
+@media (max-height: 640px) {
+  .keypad { grid-template-columns: repeat(3, 62px); gap: 10px 20px; }
+  .keypad button { width: 62px; height: 62px; font-size: 24px; }
+  .lock-logo { width: 48px; height: 48px; margin-bottom: 8px; }
+  .dots { margin-top: 14px; }
+}
+
+.pin-hint { display: flex; align-items: center; gap: 12px; border: 1px solid var(--brand); background: var(--brand-soft); box-shadow: none; padding: 12px 14px; }
+.pin-hint > span { font-size: 26px; }
+.pin-hint > div { flex: 1; min-width: 0; }
+.pin-hint b { display: block; font-size: 14px; }
+.pin-hint small { display: block; font-size: 12.5px; color: var(--muted); }
+.pin-hint .btn { padding: 9px 14px; font-size: 14px; }
+.pin-hint .later { color: var(--muted); font-size: 18px; padding: 4px; }

@@ -1,9 +1,12 @@
-/* فلوسي — كل البيانات بتتحفظ على الجهاز (localStorage) ومش بتتبعت لأي سيرفر */
+/* أبو حنان — كل البيانات بتتحفظ على الجهاز (localStorage) ومش بتتبعت لأي سيرفر */
 'use strict';
 (() => {
-  const KEY = 'flousy.v1';
+  const APP = 'أبو حنان';
+  const KEY = 'flousy.v1';          // مفتاح البيانات (ثابت عشان البيانات القديمة ماتضيعش)
+  const LOCK_KEY = 'abuhanan.lock'; // الرقم السري (متشفّر) — منفصل عن النسخة الاحتياطية
+  const PIN_LEN = 4;
   const VIEWS = ['home', 'tx', 'debts', 'settings'];
-  const TITLES = { home: 'فلوسي', tx: 'السجل', debts: 'الديون والسلف', settings: 'الإعدادات' };
+  const TITLES = { home: APP, tx: 'السجل', debts: 'الديون والسلف', settings: 'الإعدادات' };
   const MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
   const DAYS = ['الحد', 'الاتنين', 'التلات', 'الأربع', 'الخميس', 'الجمعة', 'السبت'];
   const EXP_COLORS = ['#0f766e', '#f59e0b', '#e11d48', '#6366f1', '#10b981', '#f97316', '#0ea5e9', '#8b5cf6', '#ec4899', '#84cc16', '#06b6d4', '#a16207', '#64748b'];
@@ -97,7 +100,8 @@
   function normalize(d) {
     const out = makeDefaults();
     if (!d || typeof d !== 'object') return out;
-    for (const k of ['currency', 'theme', 'budget', 'opening', 'onboarded']) if (k in d) out[k] = d[k];
+    for (const k of ['currency', 'theme', 'budget', 'opening', 'onboarded', 'pinAsked']) if (k in d) out[k] = d[k];
+    out.pinAsked = !!out.pinAsked;
     out.currency = String(out.currency || 'ج.م').slice(0, 6);
     if (!['auto', 'light', 'dark'].includes(out.theme)) out.theme = 'auto';
     out.budget = Math.max(0, r2(out.budget));
@@ -276,8 +280,14 @@
     const mName = monthName(UI.month);
     let h = '';
 
+    if (!LOCK && !S.pinAsked) {
+      h += `<section class="card pin-hint"><span>🔒</span><div><b>حط رقم سري للتطبيق</b><small>عشان محدش يفتحه غيرك</small></div>
+        <button type="button" class="btn primary" id="pin-set">حط رقم</button>
+        <button type="button" class="later" id="pin-later" aria-label="مش دلوقتي">✕</button></section>`;
+    }
+
     if (!S.onboarded && !S.transactions.length && !S.debts.length) {
-      h += `<section class="card welcome"><h3>أهلاً بيك في فلوسي 👋</h3>
+      h += `<section class="card welcome"><h3>أهلاً يا ${APP} 👋</h3>
         <p>ابدأ بإنك تكتب الفلوس اللي معاك دلوقتي (كاش + بنك + محفظة). بعد كده سجّل أي فلوس تدخلك أو تصرفها، وهنا هتشوف كل حاجة.</p>
         <div class="welcome-row"><input id="opening-in" inputmode="decimal" placeholder="مثلاً 5000" autocomplete="off"><button type="button" class="btn primary" id="opening-save">يلا نبدأ</button></div>
         <button type="button" class="link" id="opening-skip">أبدأ من صفر</button></section>`;
@@ -408,7 +418,22 @@
     const cats = S.categories.filter(c => c.type === UI.setCatType);
     const editing = UI.editCat ? S.categories.find(c => c.id === UI.editCat) : null;
     const used = id => S.transactions.filter(t => t.catId === id).length;
+    const after = LOCK ? (LOCK.after ?? 60) : 60;
+    const lockCard = LOCK
+      ? `<section class="card set"><h3>🔒 الرقم السري</h3>
+          <p class="muted">القفل شغال ✓ التطبيق مش هيفتح غير بالرقم السري.</p>
+          <div class="set-row" style="border-top:0"><span>يقفل تاني لو سبته</span>
+            <div class="seg" id="set-after" style="width:200px">${[[0, 'فوراً'], [60, 'دقيقة'], [300, '5 دقايق']].map(([v, l]) => `<button type="button" data-v="${v}" class="${after === v ? 'on' : ''}">${l}</button>`).join('')}</div></div>
+          <div class="data-btns">
+            <button type="button" class="btn" id="pin-change">🔑 غيّر الرقم</button>
+            <button type="button" class="btn danger-ghost" id="pin-off">🔓 شيل القفل</button>
+          </div>
+          <button type="button" class="btn primary block" id="pin-lock-now" style="margin-top:8px">🔒 اقفل دلوقتي</button></section>`
+      : `<section class="card set"><h3>🔒 الرقم السري</h3>
+          <p class="muted">حط رقم سري من ${PIN_LEN} أرقام، والتطبيق مش هيفتح غير بيه.</p>
+          <button type="button" class="btn primary block" id="pin-set" style="margin-top:10px">حط رقم سري</button></section>`;
     $('#view-settings').innerHTML = `
+      ${lockCard}
       <section class="card set"><h3>عام</h3>
         <div class="set-row"><span>العملة</span>
           <div class="quick" id="cur-quick">${['ج.م', '€', '$'].map(c => `<button type="button" data-cur="${c}" class="${S.currency === c ? 'on' : ''}">${c}</button>`).join('')}
@@ -427,7 +452,7 @@
           <button type="button" data-v="income" class="${UI.setCatType === 'income' ? 'on' : ''}">الدخل</button></div>
         <div class="cat-chips">${cats.map(c => `<span class="cat-chip ${UI.editCat === c.id ? 'on' : ''}">
             <button type="button" data-editcat="${c.id}" title="تعديل">${esc(c.icon)} ${esc(c.name)}${used(c.id) ? ` <small class="muted">(${used(c.id)})</small>` : ''}</button>
-            ${c.fixed ? '<span class="lock" title="ثابت">🔒</span>' : `<button type="button" class="del" data-delcat="${c.id}" aria-label="مسح ${esc(c.name)}">×</button>`}
+            ${c.fixed ? '<span class="fixed-ic" title="ثابت">🔒</span>' : `<button type="button" class="del" data-delcat="${c.id}" aria-label="مسح ${esc(c.name)}">×</button>`}
           </span>`).join('')}</div>
         <div class="add-cat">
           <input class="emo" id="cat-icon" value="${esc(editing ? editing.icon : UI.newIcon)}" maxlength="8" aria-label="الأيقونة">
@@ -452,7 +477,7 @@
         <p class="muted" id="install-text">أندرويد (Chrome): من القائمة ⋮ اختار «تثبيت التطبيق» أو «إضافة للشاشة الرئيسية».<br>آيفون (Safari): زرار المشاركة ⬆️ ← «إضافة إلى الشاشة الرئيسية».</p>
         <button type="button" class="btn primary block" id="install-btn" hidden style="margin-top:10px">ثبّت التطبيق</button>
       </section>
-      <p class="about">فلوسي · v1.0 · شغال من غير نت</p>`;
+      <p class="about">${APP} · v1.1 · شغال من غير نت</p>`;
     $('#install-btn').hidden = !deferredInstall;
   }
 
@@ -629,9 +654,158 @@
       rows.push(['التاريخ', 'النوع', 'الشخص', 'المبلغ', 'اتسدد', 'الباقي', 'ميعاد السداد', 'ملاحظة']);
       S.debts.forEach(d => rows.push([d.date, d.dir === 'lent' ? 'ليا' : 'عليا', d.person, d.amount, paidOf(d), remainingOf(d), d.due, d.note]));
     }
-    download(`flousy-${today()}.csv`, '﻿' + rows.map(r => r.map(q).join(',')).join('\r\n'), 'text/csv;charset=utf-8');
+    download(`abu-hanan-${today()}.csv`, '﻿' + rows.map(r => r.map(q).join(',')).join('\r\n'), 'text/csv;charset=utf-8');
     toast('اتصدّر ✓ افتحه بـ Excel أو Google Sheets');
   }
+
+  /* ---------- القفل بالرقم السري ---------- */
+  function loadLock() {
+    try {
+      const l = JSON.parse(localStorage.getItem(LOCK_KEY) || 'null');
+      if (l && l.hash && l.salt) return l;
+    } catch (e) { /* ignore */ }
+    return null;
+  }
+  function saveLock() {
+    try {
+      if (LOCK) localStorage.setItem(LOCK_KEY, JSON.stringify(LOCK));
+      else localStorage.removeItem(LOCK_KEY);
+    } catch (e) { /* ignore */ }
+  }
+  let LOCK = loadLock();
+
+  async function hashPin(pin, salt, alg) {
+    const data = new TextEncoder().encode(`${salt}:${pin}`);
+    if (alg === 'sha256' && window.crypto?.subtle) {
+      const buf = await crypto.subtle.digest('SHA-256', data);
+      return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+    }
+    let h = 2166136261;
+    for (const b of data) { h ^= b; h = Math.imul(h, 16777619); }
+    return 'f' + (h >>> 0).toString(16);
+  }
+  const randomSalt = () => [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join('');
+
+  const pinPad = { buf: '', onDone: null, busy: false };
+  const lockOpen = () => !$('#lock').hidden;
+  function paintDots() { $$('#lock-dots i').forEach((d, i) => d.classList.toggle('on', i < pinPad.buf.length)); }
+  function padMsg(m) { $('#lock-msg').textContent = m || ''; }
+  function showPad({ title, sub, cancelable = false, forgot = false, onDone }) {
+    pinPad.buf = ''; pinPad.onDone = onDone; pinPad.busy = false;
+    $('#lock-title').textContent = title;
+    $('#lock-sub').textContent = sub;
+    padMsg('');
+    $('#lock-cancel').hidden = !cancelable;
+    $('#kp-forgot').disabled = !forgot;
+    paintDots();
+    $$('dialog[open]').forEach(d => d.close());
+    $('#lock').hidden = false;
+    document.body.classList.add('locked');
+  }
+  function hidePad() {
+    $('#lock').hidden = true;
+    document.body.classList.remove('locked');
+    pinPad.onDone = null; pinPad.buf = '';
+  }
+  function padFail(msg) {
+    pinPad.buf = '';
+    paintDots();
+    padMsg(msg);
+    const d = $('#lock-dots');
+    d.classList.remove('shake'); void d.offsetWidth; d.classList.add('shake');
+    if (navigator.vibrate) navigator.vibrate(120);
+  }
+  async function padKey(k) {
+    if (pinPad.busy || !pinPad.onDone) return;
+    if (k === 'back') { pinPad.buf = pinPad.buf.slice(0, -1); paintDots(); return; }
+    if (k === 'forgot') return forgotPin();
+    if (!/^\d$/.test(k) || pinPad.buf.length >= PIN_LEN) return;
+    pinPad.buf += k;
+    paintDots();
+    padMsg('');
+    if (pinPad.buf.length === PIN_LEN) {
+      pinPad.busy = true;
+      const pin = pinPad.buf;
+      await new Promise(r => setTimeout(r, 140));
+      try { await pinPad.onDone(pin); } finally { pinPad.busy = false; }
+    }
+  }
+  const lockWait = () => { const ms = (LOCK?.until || 0) - Date.now(); return ms > 0 ? Math.ceil(ms / 1000) : 0; };
+  async function checkPin(pin) {
+    const wait = lockWait();
+    if (wait) { padFail(`استنى ${wait} ثانية وجرّب تاني`); return false; }
+    if (await hashPin(pin, LOCK.salt, LOCK.alg) === LOCK.hash) {
+      LOCK.fails = 0; LOCK.until = 0; saveLock();
+      return true;
+    }
+    LOCK.fails = (LOCK.fails || 0) + 1;
+    const left = 5 - (LOCK.fails % 5);
+    if (left === 5) {
+      LOCK.until = Date.now() + 30000;
+      saveLock();
+      padFail('غلط 5 مرات ورا بعض — استنى 30 ثانية');
+    } else {
+      saveLock();
+      padFail(`الرقم غلط — فاضل ${plural(left, 'محاولة واحدة', 'محاولتين', 'محاولات', 'محاولة')}`);
+    }
+    return false;
+  }
+  function lockNow() {
+    if (!LOCK) return;
+    showPad({
+      title: `أهلاً يا ${APP} 👋`, sub: 'اكتب الرقم السري', forgot: true,
+      onDone: async pin => { if (await checkPin(pin)) hidePad(); },
+    });
+    const wait = lockWait();
+    if (wait) padMsg(`استنى ${wait} ثانية وجرّب تاني`);
+  }
+  function setupPin() {
+    showPad({
+      title: 'رقم سري جديد', sub: `اختار رقم سري من ${PIN_LEN} أرقام`, cancelable: true,
+      onDone: async first => {
+        showPad({
+          title: 'رقم سري جديد', sub: 'اكتبه تاني عشان نتأكد', cancelable: true,
+          onDone: async second => {
+            if (second !== first) { setupPin(); padFail('الرقمين مش زي بعض، جرّب تاني'); return; }
+            const salt = randomSalt();
+            const alg = window.crypto?.subtle ? 'sha256' : 'fnv';
+            LOCK = { v: 1, hash: await hashPin(first, salt, alg), salt, alg, len: PIN_LEN, fails: 0, until: 0, after: LOCK?.after ?? 60 };
+            S.pinAsked = true;
+            saveLock(); save();
+            hidePad(); render();
+            toast('القفل اتفعّل 🔒 متنساش الرقم');
+          },
+        });
+      },
+    });
+  }
+  function verifyPin(sub, then) {
+    showPad({
+      title: 'الرقم السري', sub, cancelable: true,
+      onDone: async pin => { if (await checkPin(pin)) then(); },
+    });
+  }
+  async function forgotPin() {
+    const ok = await ask('لو نسيت الرقم السري، الحل الوحيد إنك تمسح كل البيانات وتبدأ من جديد (وترجّع نسخة احتياطية لو معاك). تمسح؟', 'امسح وابدأ من جديد');
+    if (!ok) return;
+    S = makeDefaults(); save();
+    LOCK = null; saveLock();
+    applyTheme();
+    UI.month = curYM();
+    hidePad();
+    nav('home');
+    toast('اتمسح كل حاجة والقفل اتشال');
+  }
+  let hiddenAt = 0;
+  document.addEventListener('visibilitychange', () => {
+    if (!LOCK) return;
+    if (document.hidden) {
+      hiddenAt = Date.now();
+      if ((LOCK.after ?? 60) === 0 && !lockOpen()) lockNow();
+    } else if (hiddenAt && !lockOpen() && Date.now() - hiddenAt >= (LOCK.after ?? 60) * 1000) {
+      lockNow();
+    }
+  });
 
   /* ---------- events ---------- */
   document.addEventListener('click', async e => {
@@ -639,6 +813,7 @@
     if (!t) return;
     const ds = t.dataset;
 
+    if (ds.k) return padKey(ds.k);
     if (ds.view) return nav(ds.view);
     if (t.id === 'fab') return UI.view === 'debts' ? openDebt(null, UI.debtDir) : openTx(null, 'expense');
     if (ds.add) return openTx(null, ds.add);
@@ -672,7 +847,7 @@
         save(); closeDlg('#dlg-debt'); render(); return toast('اتمسح');
       }
       case 'exp-json':
-        download(`flousy-backup-${today()}.json`, JSON.stringify(S, null, 1), 'application/json');
+        download(`abu-hanan-backup-${today()}.json`, JSON.stringify(S, null, 1), 'application/json');
         return toast('النسخة اتحفظت ✓ ابعتها لنفسك على الواتساب أو الإيميل');
       case 'imp-json': return $('#imp-file').click();
       case 'exp-csv': return exportCSV();
@@ -680,6 +855,14 @@
         if (!(await ask('هتمسح كل العمليات والديون والإعدادات. متأكد؟ (خد نسخة احتياطية الأول)'))) return;
         S = makeDefaults(); save(); applyTheme(); UI.month = curYM(); render(); return toast('اتمسح كل حاجة');
       }
+      case 'pin-set': return setupPin();
+      case 'pin-later': S.pinAsked = true; save(); return render();
+      case 'pin-change': return verifyPin('اكتب الرقم الحالي', setupPin);
+      case 'pin-off': return verifyPin('اكتب الرقم الحالي عشان تشيل القفل', () => {
+        LOCK = null; saveLock(); hidePad(); render(); toast('القفل اتشال 🔓');
+      });
+      case 'pin-lock-now': return lockNow();
+      case 'lock-cancel': hidePad(); return render();
       case 'cat-save': return saveCategory();
       case 'cat-cancel': UI.editCat = null; return renderSettings();
       case 'install-btn':
@@ -714,6 +897,7 @@
 
     if (ds.cur) { S.currency = ds.cur; save(); return renderSettings(); }
     if (t.closest('#set-theme')) { S.theme = ds.v; save(); applyTheme(); return renderSettings(); }
+    if (t.closest('#set-after') && LOCK) { LOCK.after = +ds.v; saveLock(); return renderSettings(); }
     if (t.closest('#set-cat-type')) { UI.setCatType = ds.v; UI.editCat = null; return renderSettings(); }
     if (ds.emo) { const inp = $('#cat-icon'); inp.value = ds.emo; UI.newIcon = ds.emo; return; }
     if (ds.editcat) { UI.editCat = UI.editCat === ds.editcat ? null : ds.editcat; renderSettings(); if (UI.editCat) $('#cat-name').focus(); return; }
@@ -776,7 +960,7 @@
       save(); applyTheme(); render();
       toast('اترجعت ✓');
     } catch (err) {
-      toast('الملف ده مش نسخة من فلوسي');
+      toast('الملف ده مش نسخة احتياطية من التطبيق');
     }
   }
 
@@ -787,6 +971,13 @@
   });
 
   document.addEventListener('keydown', e => {
+    if (lockOpen()) {
+      const k = e.key.replace(/[٠-٩]/, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d));
+      if (/^[0-9]$/.test(k)) { e.preventDefault(); padKey(k); }
+      else if (e.key === 'Backspace') { e.preventDefault(); padKey('back'); }
+      else if (e.key === 'Escape' && !$('#lock-cancel').hidden) { hidePad(); render(); }
+      return;
+    }
     if (e.key === 'Enter' && e.target.id === 'opening-in') { e.preventDefault(); $('#opening-save').click(); }
     if (e.key === 'Enter' && (e.target.id === 'cat-name' || e.target.id === 'cat-icon')) { e.preventDefault(); saveCategory(); }
   });
@@ -861,10 +1052,21 @@
     if (b) b.hidden = false;
   });
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-    window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+    // لما تنزل نسخة جديدة من التطبيق، الصفحة بتتحدّث لوحدها مرة واحدة
+    const hadController = !!navigator.serviceWorker.controller;
+    let reloaded = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController || reloaded) return;
+      reloaded = true;
+      location.reload();
+    });
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('sw.js').then(reg => reg.update()).catch(() => {});
+    });
   }
 
   /* ---------- start ---------- */
   applyTheme();
   go(location.hash.slice(1) || 'home');
+  if (LOCK) lockNow();
 })();
