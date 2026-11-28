@@ -5,8 +5,8 @@
   const KEY = 'flousy.v1';          // مفتاح البيانات (ثابت عشان البيانات القديمة ماتضيعش)
   const LOCK_KEY = 'abuhanan.lock'; // الرقم السري (متشفّر) — منفصل عن النسخة الاحتياطية
   const PIN_LEN = 4;
-  const VIEWS = ['home', 'tx', 'debts', 'settings'];
-  const TITLES = { home: APP, tx: 'السجل', debts: 'الديون والسلف', settings: 'الإعدادات' };
+  const VIEWS = ['home', 'tx', 'debts', 'ai', 'settings'];
+  const TITLES = { home: APP, tx: 'السجل', debts: 'الديون والسلف', ai: 'المستشار ✨', settings: 'الإعدادات' };
   const MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
   const DAYS = ['الحد', 'الاتنين', 'التلات', 'الأربع', 'الخميس', 'الجمعة', 'السبت'];
   const EXP_COLORS = ['#0f766e', '#f59e0b', '#e11d48', '#6366f1', '#10b981', '#f97316', '#0ea5e9', '#8b5cf6', '#ec4899', '#84cc16', '#06b6d4', '#a16207', '#64748b'];
@@ -318,6 +318,8 @@
     const tips = insights(inc, exp, expItems);
     if (tips.length) h += `<section class="card"><div class="card-head"><h3>ملخص سريع</h3></div><ul class="insights">${tips.map(t => `<li>${t}</li>`).join('')}</ul></section>`;
 
+    h += aiHomeCard();
+
     h += `<section class="card"><div class="card-head"><h3>فلوسك راحت فين؟</h3><small>${mName}</small></div>
       ${expItems.length
         ? `<div class="donut-wrap">${donut(expItems, exp)}<div class="donut-center"><small>المصاريف</small><b>${money(exp)}</b></div></div>${legend(expItems, exp)}`
@@ -434,6 +436,7 @@
           <button type="button" class="btn primary block" id="pin-set" style="margin-top:10px">حط رقم سري</button></section>`;
     $('#view-settings').innerHTML = `
       ${lockCard}
+      ${aiSettingsCard()}
       <section class="card set"><h3>عام</h3>
         <div class="set-row"><span>العملة</span>
           <div class="quick" id="cur-quick">${['ج.م', '€', '$'].map(c => `<button type="button" data-cur="${c}" class="${S.currency === c ? 'on' : ''}">${c}</button>`).join('')}
@@ -477,7 +480,7 @@
         <p class="muted" id="install-text">أندرويد (Chrome): من القائمة ⋮ اختار «تثبيت التطبيق» أو «إضافة للشاشة الرئيسية».<br>آيفون (Safari): زرار المشاركة ⬆️ ← «إضافة إلى الشاشة الرئيسية».</p>
         <button type="button" class="btn primary block" id="install-btn" hidden style="margin-top:10px">ثبّت التطبيق</button>
       </section>
-      <p class="about">${APP} · v1.1 · شغال من غير نت</p>`;
+      <p class="about">${APP} · v1.2 · شغال من غير نت</p>`;
     $('#install-btn').hidden = !deferredInstall;
   }
 
@@ -487,6 +490,7 @@
     $('#month-nav').hidden = !showMonth;
     $('#m-label').textContent = monthLabel(UI.month);
     $('#m-next').disabled = false;
+    $('#open-settings').classList.toggle('on', UI.view === 'settings');
   }
 
   function render() {
@@ -494,6 +498,7 @@
     if (UI.view === 'home') renderHome();
     else if (UI.view === 'tx') renderTx();
     else if (UI.view === 'debts') renderDebts();
+    else if (UI.view === 'ai') renderAI();
     else renderSettings();
   }
 
@@ -504,7 +509,8 @@
     $$('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + view));
     $$('.tabbar [data-view]').forEach(b => b.classList.toggle('on', b.dataset.view === view));
     render();
-    if (changed) window.scrollTo(0, 0);
+    document.body.classList.toggle('on-ai', view === 'ai');
+    if (changed) window.scrollTo(0, view === 'ai' ? document.documentElement.scrollHeight : 0);
   }
   function nav(view) {
     if (('#' + view) === location.hash || (view === 'home' && !location.hash)) go(view);
@@ -790,6 +796,8 @@
     if (!ok) return;
     S = makeDefaults(); save();
     LOCK = null; saveLock();
+    aiCtrl?.abort();
+    AI = aiDefaults(); saveAI();
     applyTheme();
     UI.month = curYM();
     hidePad();
@@ -807,6 +815,370 @@
     }
   });
 
+  /* ---------- المستشار المالي (Google Gemini) ---------- */
+  const AI_KEY = 'abuhanan.ai';
+  const GEMINI = 'https://generativelanguage.googleapis.com/v1beta';
+  const FALLBACK_MODEL = 'gemini-3.8-flash';
+  const QUICK = [
+    { id: 'analyze', label: '📊 حلّل الشهر ده', prompt: 'حلّلي دخلي ومصاريفي الشهر ده: إيه الكويس، إيه اللي محتاج يتظبط، وادّيني 3 نصايح عملية بالأرقام.' },
+    { id: 'save', label: '💡 أوفّر منين؟', prompt: 'بص على مصاريفي في آخر كام شهر وقولي أوفّر منين بالظبط، وكام في الشهر من كل بند.' },
+    { id: 'budget', label: '🎯 ميزانية الشهر الجاي', prompt: 'اعملي ميزانية مقترحة للشهر الجاي لكل تصنيف (في جدول) بناءً على دخلي ومصاريفي، ومعاها مبلغ ثابت للتحويش.' },
+    { id: 'debts', label: '🤝 رتّبلي الديون', prompt: 'رتّبلي الديون اللي ليا واللي عليا: أبدأ بإيه، وأتصرف إزاي مع كل واحد.' },
+    { id: 'compare', label: '📈 قارن بالشهور اللي فاتت', prompt: 'قارن الشهر ده بالشهور اللي فاتت، وقولي إيه اللي اتغيّر ولازم آخد بالي منه.' },
+    { id: 'plan', label: '🏦 خطة تحويش', prompt: 'عايز خطة تحويش واقعية: أحوّش كام في الشهر، وأحطهم فين في مصر من غير مخاطرة كبيرة، وإمتى أوصل لهدفي.' },
+  ];
+  const aiDefaults = () => ({ key: '', model: '', models: [], about: '', chat: [], last: null });
+  function loadAI() {
+    try {
+      const a = JSON.parse(localStorage.getItem(AI_KEY) || 'null');
+      if (a && typeof a === 'object') {
+        const out = { ...aiDefaults(), ...a };
+        out.chat = (Array.isArray(out.chat) ? out.chat : []).filter(m => m && m.text && !m.pending);
+        return out;
+      }
+    } catch (e) { /* ignore */ }
+    return aiDefaults();
+  }
+  function saveAI() {
+    try {
+      AI.chat = AI.chat.slice(-40);
+      localStorage.setItem(AI_KEY, JSON.stringify({ ...AI, chat: AI.chat.filter(m => !m.pending) }));
+    } catch (e) { /* ignore */ }
+  }
+  let AI = loadAI();
+  let aiBusy = false, aiCtrl = null, aiRaf = 0, pendingAsk = null;
+
+  /* ملخص الأرقام اللي بيتبعت للمستشار */
+  const nn = x => nf.format(r2(x));
+  const daysInMonth = ym => { const [y, m] = ym.split('-').map(Number); return new Date(y, m, 0).getDate(); };
+  function catList(items, total) {
+    return items.map(it => `${it.cat.name} ${nn(it.total)}${total ? ` (${pct(it.total / total)})` : ''}`).join('، ') || 'مفيش';
+  }
+  function financeContext() {
+    const ym = curYM();
+    const L = [];
+    L.push(`النهارده: ${today()} — العملة: ${S.currency}`);
+    L.push(`الفلوس اللي معاه دلوقتي (كاش + بنك): ${nn(cashNow())}`);
+    L.push(`ميزانية المصاريف الشهرية: ${S.budget ? nn(S.budget) : 'مش محددة'}`);
+    L.push(`عدد العمليات المتسجلة كلها: ${S.transactions.length}`);
+    const cur = monthTx(ym), s = sums(cur);
+    L.push(`\n## الشهر الحالي: ${monthLabel(ym)} (عدّى ${daysElapsed(ym)} يوم من ${daysInMonth(ym)})`);
+    L.push(`الدخل: ${nn(s.inc)} — المصاريف: ${nn(s.exp)} — الفرق: ${nn(s.inc - s.exp)}`);
+    L.push(`الدخل حسب المصدر: ${catList(breakdown(cur, 'income'), s.inc)}`);
+    L.push(`المصاريف حسب التصنيف: ${catList(breakdown(cur, 'expense'), s.exp)}`);
+    const big = cur.filter(t => t.type === 'expense').sort((a, b) => b.amount - a.amount).slice(0, 12);
+    if (big.length) L.push(`أكبر المصاريف: ${big.map(t => `${t.date.slice(5)} ${catById(t.catId, t.type).name} ${nn(t.amount)}${t.note ? ` «${t.note}»` : ''}`).join('؛ ')}`);
+    const hist = [];
+    for (let i = 1; i <= 6; i++) {
+      const m = shiftMonth(ym, -i), mt = monthTx(m);
+      if (!mt.length) continue;
+      const ms = sums(mt);
+      hist.push(`- ${monthLabel(m)}: دخل ${nn(ms.inc)} (${catList(breakdown(mt, 'income'))}) — مصاريف ${nn(ms.exp)} (${catList(breakdown(mt, 'expense'))})`);
+    }
+    L.push('\n## الشهور اللي فاتت');
+    L.push(hist.length ? hist.join('\n') : 'مفيش بيانات للشهور اللي فاتت');
+    L.push('\n## الديون');
+    const open = S.debts.filter(d => remainingOf(d) > 0);
+    if (!open.length) L.push('مفيش ديون مفتوحة');
+    for (const d of open) {
+      const late = d.due && d.due < today() ? ' (متأخر)' : '';
+      L.push(`- ${d.dir === 'lent' ? 'ليه عند' : 'عليه لـ'} ${d.person}: باقي ${nn(remainingOf(d))} من ${nn(d.amount)} — من ${d.date}${d.due ? `، ميعاده ${d.due}${late}` : ''}${d.note ? ` — ${d.note}` : ''}`);
+    }
+    const { lent, borrowed } = debtTotals();
+    L.push(`الإجمالي: ليه برا ${nn(lent)} — عليه ${nn(borrowed)}`);
+    if (AI.about.trim()) L.push(`\n## صاحب التطبيق كاتب عن نفسه وأهدافه\n${AI.about.trim()}`);
+    return L.join('\n');
+  }
+  function systemPrompt() {
+    return `إنت «المستشار المالي» جوه تطبيق «${APP}» لتنظيم المصاريف. شغلتك تحلّل أرقام صاحب التطبيق وتديله نصايح عملية ينظّم بيها حياته المالية.
+
+القواعد:
+- اتكلم بالعامية المصرية، بأسلوب صاحب فاهم في الفلوس: قصير ومباشر ومن غير مقدمات أو كلام عام.
+- اعتمد على الأرقام اللي تحت بس، وماتألّفش أرقام. لو معلومة ناقصة قول كده واقترح إزاي يسجّلها في التطبيق.
+- لو التسجيل لسه قليل (أيام أو عمليات قليلة) قول إن التحليل مبدئي.
+- كل نصيحة لازم تبقى محددة بأرقام، مثلاً: «قلّل الخروجات من 1,150 لـ 800 = توفير 350 ${S.currency} في الشهر».
+- نظّم الرد بعناوين قصيرة (##) ونقاط، وحط الأرقام المهمة بين ** **. استخدم جدول بس لو بتعرض ميزانية أو مقارنة.
+- خليك واقعي مع الحياة في مصر (الغلا، الجمعيات، الشهادات البنكية، الدهب...). لو اتكلمت عن استثمار وضّح إنها أفكار عامة مش نصيحة استثمار رسمية.
+- الرد مايزيدش عن 250 كلمة إلا لو طلب تفاصيل أكتر.
+- لو السؤال مالوش علاقة بالفلوس، رد باختصار ورجّعه للموضوع.
+
+# بيانات صاحب التطبيق المالية (محدّثة دلوقتي)
+${financeContext()}`;
+  }
+
+  /* الاتصال بـ Gemini */
+  class AIError extends Error { constructor(msg, status) { super(msg); this.status = status; } }
+  const netError = () => new AIError('مفيش نت، أو مش قادر أوصل لـ Gemini دلوقتي.', 0);
+  async function aiFail(res) {
+    let j = {};
+    try { j = await res.json(); } catch (e) { /* ignore */ }
+    const raw = j.error?.message || '';
+    const s = res.status;
+    if (/api key|api_key/i.test(raw + JSON.stringify(j.error?.details || ''))) return new AIError('المفتاح غلط — اتأكد إنك نسخته كامل من Google AI Studio.', s);
+    if (s === 401 || s === 403) return new AIError('المفتاح ده مش مسموح له يستخدم Gemini. اعمل مفتاح جديد من Google AI Studio.', s);
+    if (s === 429) return new AIError('وصلت للحد المجاني لـ Gemini دلوقتي. استنى دقيقة وجرّب تاني.', s);
+    if (s === 404) return new AIError('الموديل ده مش متاح. غيّره من الإعدادات.', s);
+    if (s >= 500) return new AIError('سيرفر Gemini مشغول دلوقتي، جرّب كمان شوية.', s);
+    if (/location/i.test(raw)) return new AIError('Gemini مش متاح من مكانك دلوقتي.', s);
+    return new AIError(`حصلت مشكلة من Gemini (${s})${raw ? ': ' + raw : ''}`, s);
+  }
+  async function listModels(key) {
+    let res;
+    try { res = await fetch(`${GEMINI}/models?pageSize=1000`, { headers: { 'x-goog-api-key': key } }); }
+    catch (e) { throw netError(); }
+    if (!res.ok) throw await aiFail(res);
+    const j = await res.json();
+    return (j.models || [])
+      .filter(m => (m.supportedGenerationMethods || []).includes('generateContent') && /^models\/gemini/.test(m.name)
+        && !/(tts|live|image|audio|embed|omni|banana|genie|robotics|computer|aqa|learnlm|vision)/i.test(m.name))
+      .map(m => ({ id: m.name.replace(/^models\//, ''), label: m.displayName || m.name.replace(/^models\//, '') }));
+  }
+  function bestModel(list) {
+    const ids = list.map(m => m.id);
+    if (ids.includes('gemini-flash-latest')) return 'gemini-flash-latest';
+    const score = id => {
+      const v = parseFloat((id.match(/gemini-(\d+(?:\.\d+)?)/) || [])[1] || 0);
+      return v * 10 + (/flash/.test(id) ? 100 : 0) - (/lite/.test(id) ? 30 : 0) - (/preview|exp/.test(id) ? 3 : 0);
+    };
+    return ids.sort((a, b) => score(b) - score(a))[0] || FALLBACK_MODEL;
+  }
+  async function geminiStream(contents, onText, signal) {
+    const body = JSON.stringify({
+      systemInstruction: { parts: [{ text: systemPrompt() }] },
+      contents,
+      generationConfig: { temperature: 0.6 },
+    });
+    const call = async model => {
+      try {
+        return await fetch(`${GEMINI}/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': AI.key }, body, signal,
+        });
+      } catch (e) { if (e.name === 'AbortError') throw e; throw netError(); }
+    };
+    let model = AI.model || FALLBACK_MODEL;
+    let res = await call(model);
+    if (res.status === 404) {
+      // الموديل اتشال من Google — نختار أحسن موديل متاح ونجرّب تاني
+      try {
+        const list = await listModels(AI.key);
+        const next = bestModel(list);
+        AI.models = list;
+        if (next && next !== model) { model = AI.model = next; saveAI(); res = await call(model); }
+      } catch (e) { if (e.name === 'AbortError') throw e; }
+    }
+    if (!res.ok) throw await aiFail(res);
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    let buf = '', full = '', blocked = '';
+    const handle = line => {
+      line = line.trim();
+      if (!line.startsWith('data:')) return;
+      let obj;
+      try { obj = JSON.parse(line.slice(5)); } catch (e) { return; }
+      if (obj.error) throw new AIError(obj.error.message || 'حصلت مشكلة من Gemini', obj.error.code || 0);
+      if (obj.promptFeedback?.blockReason) blocked = obj.promptFeedback.blockReason;
+      for (const p of obj.candidates?.[0]?.content?.parts || []) {
+        if (p.text && !p.thought) { full += p.text; onText(full); }
+      }
+    };
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) { handle(buf.slice(0, i)); buf = buf.slice(i + 1); }
+    }
+    if (buf) handle(buf);
+    if (!full && blocked) throw new AIError('Gemini رفض يرد على السؤال ده. جرّب تصيغه بطريقة تانية.', 0);
+    return full;
+  }
+
+  /* تحويل رد المستشار (Markdown) لـ HTML آمن */
+  function md(src) {
+    const inline = s => s
+      .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
+      .replace(/__(.+?)__/g, '<b>$1</b>')
+      .replace(/(^|[\s(])\*(?!\s)([^*]+?)\*(?=[\s).,:؛،!?]|$)/g, '$1<i>$2</i>')
+      .replace(/`([^`]+)`/g, '<code>$1</code>');
+    let html = '', list = null, table = null;
+    const closeList = () => { if (list) { html += `</${list}>`; list = null; } };
+    const closeTable = () => {
+      if (!table) return;
+      html += `<div class="tbl"><table>${table.map((r, i) => `<tr>${r.map(c => i === 0 ? `<th>${inline(c)}</th>` : `<td>${inline(c)}</td>`).join('')}</tr>`).join('')}</table></div>`;
+      table = null;
+    };
+    for (const raw of esc(src).split('\n')) {
+      const l = raw.trim();
+      if (/^\|.*\|$/.test(l)) {
+        closeList();
+        const cells = l.slice(1, -1).split('|').map(c => c.trim());
+        if (!cells.every(c => /^:?-{2,}:?$/.test(c))) (table = table || []).push(cells);
+        continue;
+      }
+      closeTable();
+      if (!l) { closeList(); continue; }
+      let m;
+      if ((m = l.match(/^#{1,6}\s+(.+)$/))) { closeList(); html += `<h4>${inline(m[1])}</h4>`; }
+      else if ((m = l.match(/^[-*•]\s+(.+)$/))) { if (list !== 'ul') { closeList(); html += '<ul>'; list = 'ul'; } html += `<li>${inline(m[1])}</li>`; }
+      else if ((m = l.match(/^(\d+)[.)]\s+(.+)$/))) { if (list !== 'ol') { closeList(); html += '<ol>'; list = 'ol'; } html += `<li>${inline(m[2])}</li>`; }
+      else if (/^([-*_]\s*){3,}$/.test(l)) { closeList(); html += '<hr>'; }
+      else { closeList(); html += `<p>${inline(l)}</p>`; }
+    }
+    closeList(); closeTable();
+    return html;
+  }
+
+  /* شاشة المستشار */
+  function aiSetupCard() {
+    return `<section class="card ai-setup">
+      <div class="ai-hero">✨</div>
+      <h3>وصّل المستشار بـ Gemini</h3>
+      <p class="muted">المستشار بيقرا أرقامك ويحلّلها ويديك نصايح عملية. محتاج مفتاح مجاني من Google، بياخد دقيقة:</p>
+      <ol>
+        <li>افتح <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a> وادخل بحساب الجيميل بتاعك.</li>
+        <li>اضغط <b>Create API key</b> وانسخ المفتاح.</li>
+        <li>الصقه هنا واضغط «وصّل».</li>
+      </ol>
+      <div class="welcome-row">
+        <input id="ai-key-in" type="password" dir="ltr" placeholder="الصق المفتاح هنا" autocomplete="off" spellcheck="false">
+        <button type="button" class="btn primary" id="ai-key-save">وصّل</button>
+      </div>
+      <p class="hint">🔐 المفتاح بيتحفظ على الجهاز ده بس. لما تسأل المستشار، ملخص أرقامك (المبالغ والتصنيفات والملاحظات والديون) بيتبعت لـ Google Gemini عشان يحللها.</p>
+    </section>`;
+  }
+  function msgHTML(m, i) {
+    if (m.role === 'user') return `<div class="msg me"><div class="bubble">${esc(m.text).replace(/\n/g, '<br>')}</div></div>`;
+    if (m.error) return `<div class="msg ai err"><div class="bubble">⚠️ ${esc(m.text)} <button type="button" class="link" data-retry="${i}">جرّب تاني</button></div></div>`;
+    const body = m.pending && !m.text ? '<span class="typing"><i></i><i></i><i></i></span>' : md(m.text) + (m.pending ? '<span class="caret"></span>' : '');
+    return `<div class="msg ai"><div class="bubble md">${body}</div></div>`;
+  }
+  function renderAI(scrollDown) {
+    $('#ai-form').hidden = !AI.key;
+    $('#ai-send').classList.toggle('stop', aiBusy);
+    $('#ai-send').setAttribute('aria-label', aiBusy ? 'وقّف' : 'ابعت');
+    if (!AI.key) { $('#ai-body').innerHTML = aiSetupCard(); return; }
+    const chips = QUICK.map(q => `<button type="button" class="chip" data-quick="${q.id}">${q.label}</button>`).join('');
+    let h = `<div class="ai-top"><span>✨ ${esc(AI.model || FALLBACK_MODEL)}</span>${AI.chat.length && !aiBusy ? '<button type="button" class="link" id="ai-new">محادثة جديدة</button>' : ''}</div>`;
+    if (!AI.chat.length) {
+      h += `<section class="card ai-intro"><div class="ai-hero">🤖</div>
+        <h3>أهلاً يا ${APP}! أنا مستشارك المالي</h3>
+        <p class="muted">بقرا أرقامك اللي في التطبيق وأقولك فلوسك بتروح فين، توفّر منين، وتنظّم ميزانيتك إزاي. اختار سؤال أو اكتب سؤالك تحت.</p>
+        <div class="chips grid">${chips}</div></section>`;
+    } else {
+      h += AI.chat.map(msgHTML).join('');
+      if (!aiBusy) h += `<div class="chips scroll">${chips}</div>`;
+    }
+    $('#ai-body').innerHTML = h;
+    if (scrollDown) requestAnimationFrame(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  }
+  function paintLast() {
+    aiRaf = 0;
+    if (UI.view !== 'ai') return;
+    const els = $$('#ai-body .msg');
+    const el = els[els.length - 1];
+    const m = AI.chat[AI.chat.length - 1];
+    if (!el || !m || m.role !== 'model') return;
+    const nearBottom = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 160;
+    $('.bubble', el).innerHTML = md(m.text) + (m.pending ? '<span class="caret"></span>' : '');
+    if (nearBottom) window.scrollTo(0, document.documentElement.scrollHeight);
+  }
+  function buildContents() {
+    const out = [];
+    for (const m of AI.chat) {
+      if (m.pending || m.error || !m.text) continue;
+      const role = m.role === 'model' ? 'model' : 'user';
+      const last = out[out.length - 1];
+      if (last && last.role === role) last.parts[0].text += '\n\n' + m.text;
+      else out.push({ role, parts: [{ text: m.text }] });
+    }
+    const recent = out.slice(-16);
+    while (recent.length && recent[0].role !== 'user') recent.shift();
+    return recent;
+  }
+  async function askAI(text) {
+    text = String(text || '').trim();
+    if (!text || aiBusy) return;
+    if (!AI.key) { pendingAsk = text; nav('ai'); return; }
+    AI.chat.push({ role: 'user', text, at: Date.now() });
+    const msg = { role: 'model', text: '', at: Date.now(), pending: true };
+    AI.chat.push(msg);
+    aiBusy = true;
+    aiCtrl = new AbortController();
+    saveAI();
+    if (UI.view === 'ai') renderAI(true);
+    try {
+      await geminiStream(buildContents(), full => { msg.text = full; if (!aiRaf) aiRaf = requestAnimationFrame(paintLast); }, aiCtrl.signal);
+      if (!msg.text.trim()) { msg.error = true; msg.text = 'مقدرتش أطلع رد. جرّب تاني.'; }
+    } catch (e) {
+      if (e.name === 'AbortError') { if (!msg.text.trim()) { msg.error = true; msg.text = 'وقّفت الرد.'; } }
+      else { msg.error = true; msg.text = e.message || 'حصلت مشكلة.'; }
+    } finally {
+      delete msg.pending;
+      if (!msg.error) AI.last = { text: msg.text, at: Date.now() };
+      aiBusy = false;
+      aiCtrl = null;
+      saveAI();
+      if (UI.view === 'ai') renderAI(true);
+      else if (UI.view === 'home') renderHome();
+    }
+  }
+  function startAsk(id) {
+    const q = QUICK.find(x => x.id === id);
+    if (!q) return;
+    if (!AI.key) { pendingAsk = q.prompt; return nav('ai'); }
+    nav('ai');
+    setTimeout(() => askAI(q.prompt), 60);
+  }
+  async function connectAI(btn) {
+    const key = $('#ai-key-in').value.replace(/\s+/g, '');
+    if (key.length < 20) return invalid('#ai-key-in', 'الصق المفتاح كامل');
+    btn.disabled = true;
+    btn.textContent = 'بجرّب...';
+    try {
+      const list = await listModels(key);
+      AI.key = key;
+      AI.models = list;
+      AI.model = bestModel(list);
+      saveAI();
+      toast('اتوصّل ✓ المستشار جاهز');
+      renderAI();
+      if (pendingAsk) { const p = pendingAsk; pendingAsk = null; askAI(p); }
+    } catch (err) {
+      toast(err.message || 'مقدرتش أتوصّل');
+      btn.disabled = false;
+      btn.textContent = 'وصّل';
+    }
+  }
+  function aiHomeCard() {
+    if (AI.key && AI.last?.text) {
+      return `<section class="card ai-card"><div class="card-head"><h3>✨ آخر نصيحة من المستشار</h3><small>${dayLabel(dstr(new Date(AI.last.at)))}</small></div>
+        <div class="ai-preview md">${md(AI.last.text)}</div>
+        <div class="ai-actions"><button type="button" class="btn primary" data-ai-ask="analyze">حلّل من جديد</button><button type="button" class="btn" data-view="ai">افتح المستشار</button></div></section>`;
+    }
+    return `<section class="card ai-card"><div class="card-head"><h3>✨ المستشار المالي</h3><small>Gemini</small></div>
+      <p class="muted">خلّي الذكاء الاصطناعي يحلّل فلوسك ويقولك توفّر منين وتنظّم ميزانيتك إزاي.</p>
+      <button type="button" class="btn primary block" data-ai-ask="analyze" style="margin-top:12px">حلّلي الشهر ده ✨</button></section>`;
+  }
+  function aiSettingsCard() {
+    if (!AI.key) {
+      return `<section class="card set"><h3>✨ المستشار (Gemini)</h3>
+        <p class="muted">مش متوصّل لسه. وصّله عشان يحلّل فلوسك ويديك نصايح.</p>
+        <button type="button" class="btn primary block" data-view="ai" style="margin-top:10px">وصّل Gemini</button></section>`;
+    }
+    const models = AI.models?.length ? AI.models : [{ id: AI.model || FALLBACK_MODEL, label: AI.model || FALLBACK_MODEL }];
+    return `<section class="card set"><h3>✨ المستشار (Gemini)</h3>
+      <div class="set-row" style="border-top:0"><span>المفتاح<small dir="ltr">••••${esc(AI.key.slice(-4))}</small></span>
+        <button type="button" class="btn danger-ghost" id="ai-key-remove">افصل</button></div>
+      <div class="set-row"><span>الموديل</span>
+        <select id="ai-model" dir="ltr" style="width:190px">${models.map(m => `<option value="${esc(m.id)}" ${m.id === AI.model ? 'selected' : ''}>${esc(m.label)}</option>`).join('')}</select></div>
+      <label class="field" style="margin-top:6px"><span>عرّف المستشار بيك وبأهدافك (اختياري)</span>
+        <textarea id="ai-about" rows="3" maxlength="600" placeholder="مثلاً: دخلي بيختلف من شهر لشهر حسب الموسم، وعايز أحوّش 20 ألف قبل الصيف">${esc(AI.about)}</textarea></label>
+      <p class="hint" style="margin-top:8px">🔐 المفتاح محفوظ على الجهاز ده بس. لما تسأل المستشار، ملخص أرقامك بيتبعت لـ Google Gemini عشان يحللها.</p>
+      ${AI.chat.length ? '<button type="button" class="btn block" id="ai-clear-chat" style="margin-top:10px">🧹 امسح المحادثة</button>' : ''}
+    </section>`;
+  }
+  function autosize(ta) { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 130) + 'px'; }
+
   /* ---------- events ---------- */
   document.addEventListener('click', async e => {
     const t = e.target.closest('button, a');
@@ -814,6 +1186,14 @@
     const ds = t.dataset;
 
     if (ds.k) return padKey(ds.k);
+    if (ds.aiAsk) return startAsk(ds.aiAsk);
+    if (ds.quick) { const q = QUICK.find(x => x.id === ds.quick); return q && askAI(q.prompt); }
+    if (ds.retry) {
+      const i = +ds.retry, prev = AI.chat[i - 1];
+      if (aiBusy || !prev || prev.role !== 'user') return;
+      AI.chat.splice(i - 1, 2);
+      return askAI(prev.text);
+    }
     if (ds.view) return nav(ds.view);
     if (t.id === 'fab') return UI.view === 'debts' ? openDebt(null, UI.debtDir) : openTx(null, 'expense');
     if (ds.add) return openTx(null, ds.add);
@@ -852,8 +1232,10 @@
       case 'imp-json': return $('#imp-file').click();
       case 'exp-csv': return exportCSV();
       case 'wipe': {
-        if (!(await ask('هتمسح كل العمليات والديون والإعدادات. متأكد؟ (خد نسخة احتياطية الأول)'))) return;
-        S = makeDefaults(); save(); applyTheme(); UI.month = curYM(); render(); return toast('اتمسح كل حاجة');
+        if (!(await ask('هتمسح كل العمليات والديون والإعدادات ومحادثة المستشار. متأكد؟ (خد نسخة احتياطية الأول)'))) return;
+        S = makeDefaults(); save(); applyTheme(); UI.month = curYM();
+        AI.chat = []; AI.last = null; saveAI();
+        render(); return toast('اتمسح كل حاجة');
       }
       case 'pin-set': return setupPin();
       case 'pin-later': S.pinAsked = true; save(); return render();
@@ -863,6 +1245,16 @@
       });
       case 'pin-lock-now': return lockNow();
       case 'lock-cancel': hidePad(); return render();
+      case 'ai-key-save': return connectAI(t);
+      case 'ai-key-remove':
+        if (!(await ask('تفصل المستشار وتمسح المفتاح من الجهاز؟', 'أيوه، افصل'))) return;
+        aiCtrl?.abort();
+        AI.key = ''; AI.models = []; AI.model = ''; saveAI();
+        render(); return toast('المستشار اتفصل');
+      case 'ai-new':
+      case 'ai-clear-chat':
+        if (aiBusy) return;
+        AI.chat = []; saveAI(); render(); return toast('بدأنا محادثة جديدة');
       case 'cat-save': return saveCategory();
       case 'cat-cancel': UI.editCat = null; return renderSettings();
       case 'install-btn':
@@ -944,6 +1336,8 @@
     else if (t.id === 'set-budget') { const v = parseAmount(t.value); S.budget = v > 0 ? v : 0; save(); toast(S.budget ? 'الميزانية اتحفظت ✓' : 'الميزانية اتشالت'); }
     else if (t.id === 'set-opening') { const v = t.value.trim() ? parseAmount(t.value) : 0; if (isNaN(v)) return invalid('#set-opening', 'اكتب رقم صحيح'); S.opening = v; S.onboarded = true; save(); toast('اتحفظ ✓'); }
     else if (t.id === 'imp-file') importFile(t);
+    else if (t.id === 'ai-model') { AI.model = t.value; saveAI(); toast('الموديل اتغيّر ✓'); }
+    else if (t.id === 'ai-about') { AI.about = t.value.trim().slice(0, 600); saveAI(); toast('اتحفظ ✓ المستشار هياخده في اعتباره'); }
   });
 
   async function importFile(input) {
@@ -978,9 +1372,22 @@
       else if (e.key === 'Escape' && !$('#lock-cancel').hidden) { hidePad(); render(); }
       return;
     }
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.target.id === 'ai-input') { e.preventDefault(); $('#ai-form').requestSubmit(); return; }
     if (e.key === 'Enter' && e.target.id === 'opening-in') { e.preventDefault(); $('#opening-save').click(); }
     if (e.key === 'Enter' && (e.target.id === 'cat-name' || e.target.id === 'cat-icon')) { e.preventDefault(); saveCategory(); }
   });
+
+  $('#ai-form').addEventListener('submit', e => {
+    e.preventDefault();
+    if (aiBusy) { aiCtrl?.abort(); return; }
+    const ta = $('#ai-input');
+    const v = ta.value;
+    if (!v.trim()) return;
+    ta.value = '';
+    autosize(ta);
+    askAI(v);
+  });
+  $('#ai-input').addEventListener('input', e => autosize(e.target));
 
   $('#form-tx').addEventListener('submit', e => {
     e.preventDefault();
