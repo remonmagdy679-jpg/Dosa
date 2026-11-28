@@ -858,3 +858,10 @@ body.on-ai .toast { bottom: calc(var(--tab-h) + 80px + env(safe-area-inset-botto
 }
 .ai-actions { display: flex; gap: 8px; margin-top: 8px; }
 .ai-actions .btn { flex: 1; font-size: 14px; padding: 10px; }
+
+/* ===== إخفاء المبالغ ===== */
+.hero-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; position: relative; z-index: 1; }
+.eye { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; color: #fff; background: rgba(255, 255, 255, .14); }
+.eye svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.hidden-amt .num { letter-spacing: 2px; }
+.masked .ai-preview { filter: blur(7px); }

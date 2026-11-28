@@ -61,6 +61,7 @@
   function money(n, signed = false) {
     const v = r2(n);
     const sign = v < 0 ? '−' : (signed && v > 0 ? '+' : '');
+    if (S.hide) return `<span class="money hidden-amt"><span class="num">*****</span> <span class="cur">${esc(S.currency)}</span></span>`;
     return `<span class="money"><span class="num">${sign}${nf.format(Math.abs(v))}</span> <span class="cur">${esc(S.currency)}</span></span>`;
   }
   const moneyText = n => `${nf.format(r2(n))} ${S.currency}`;
@@ -100,7 +101,8 @@
   function normalize(d) {
     const out = makeDefaults();
     if (!d || typeof d !== 'object') return out;
-    for (const k of ['currency', 'theme', 'budget', 'opening', 'onboarded', 'pinAsked']) if (k in d) out[k] = d[k];
+    for (const k of ['currency', 'theme', 'budget', 'opening', 'onboarded', 'pinAsked', 'hide']) if (k in d) out[k] = d[k];
+    out.hide = !!out.hide;
     out.pinAsked = !!out.pinAsked;
     out.currency = String(out.currency || 'ج.م').slice(0, 6);
     if (!['auto', 'light', 'dark'].includes(out.theme)) out.theme = 'auto';
@@ -146,6 +148,9 @@
   }
 
   let S = load();
+  const EYE = '<svg viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+  const EYE_OFF = '<svg viewBox="0 0 24 24"><path d="M9.9 5.2A9.8 9.8 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-2.6 3.5M6.6 6.6A17 17 0 0 0 2 12s3.6 7 10 7a9.7 9.7 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/><path d="M3 3l18 18"/></svg>';
+  const applyHide = () => document.body.classList.toggle('masked', !!S.hide);
   const UI = { view: 'home', month: curYM(), txType: 'all', txCat: null, q: '', debtDir: 'lent', showClosed: false, setCatType: 'expense', editCat: null, newIcon: '🏷️' };
 
   /* ---------- calculations ---------- */
@@ -295,7 +300,7 @@
 
     const net = r2(cash + lent - borrowed);
     h += `<section class="hero">
-      <div class="hero-label">الفلوس اللي معاك دلوقتي</div>
+      <div class="hero-top"><div class="hero-label">الفلوس اللي معاك دلوقتي</div><button type="button" class="eye" id="toggle-hide" aria-label="${S.hide ? 'إظهار المبالغ' : 'إخفاء المبالغ'}">${S.hide ? EYE_OFF : EYE}</button></div>
       <div class="hero-amt">${money(cash)}</div>
       ${lent || borrowed ? `<div class="hero-net">لو كل الديون اتسددت: ${money(net)}</div>` : ''}
       <div class="hero-chips">
@@ -1255,6 +1260,7 @@ ${financeContext()}`;
       case 'ai-clear-chat':
         if (aiBusy) return;
         AI.chat = []; saveAI(); render(); return toast('بدأنا محادثة جديدة');
+      case 'toggle-hide': S.hide = !S.hide; save(); applyHide(); render(); return toast(S.hide ? 'المبالغ اتخفت 🙈' : 'المبالغ ظاهرة 👀');
       case 'cat-save': return saveCategory();
       case 'cat-cancel': UI.editCat = null; return renderSettings();
       case 'install-btn':
@@ -1474,6 +1480,7 @@ ${financeContext()}`;
 
   /* ---------- start ---------- */
   applyTheme();
+  applyHide();
   go(location.hash.slice(1) || 'home');
   if (LOCK) lockNow();
 })();
