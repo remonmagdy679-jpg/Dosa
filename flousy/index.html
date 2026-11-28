@@ -42,6 +42,21 @@
   </header>
 
   <main>
+    <div id="wealth-head" hidden>
+      <div class="seg wealth-seg" id="wealth-seg">
+        <button type="button" data-view="gold">🟡 الدهب</button>
+        <button type="button" data-view="stocks">📈 الأسهم</button>
+        <button type="button" data-view="debts">🤝 الديون</button>
+      </div>
+      <div id="wealth-sum"></div>
+    </div>
+
+    <!-- الدهب -->
+    <section class="view" id="view-gold" aria-label="الدهب"><div id="gold-body"></div></section>
+
+    <!-- الأسهم -->
+    <section class="view" id="view-stocks" aria-label="الأسهم"><div id="stocks-body"></div></section>
+
     <!-- الرئيسية -->
     <section class="view active" id="view-home" aria-label="الرئيسية"></section>
 
@@ -98,9 +113,9 @@
     <button type="button" class="fab" id="fab" aria-label="إضافة">
       <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
     </button>
-    <button type="button" data-view="debts">
-      <svg viewBox="0 0 24 24"><path d="M3 12.5l4-4 3 1.5 3-3 3.5 1.5L21 5"/><path d="M3 19h18"/><path d="M7 19v-4M12 19v-6M17 19v-8"/></svg>
-      <span>الديون</span>
+    <button type="button" data-view="wealth">
+      <svg viewBox="0 0 24 24"><path d="M6 3h12l3 5-9 13L3 8z"/><path d="M3 8h18M9 3l3 5 3-5M12 21L9 8M12 21l3-13"/></svg>
+      <span>ثروتي</span>
     </button>
     <button type="button" data-view="ai">
       <svg viewBox="0 0 24 24"><path d="M11 3.5l1.9 4.9 4.9 1.9-4.9 1.9L11 17.1l-1.9-4.9-4.9-1.9 4.9-1.9z"/><path d="M18.5 14.5l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9z"/></svg>
@@ -173,6 +188,98 @@
     <div class="sheet-actions" id="smart-actions" hidden>
       <button type="button" class="btn ghost" id="smart-redo">اكتب تاني</button>
       <button type="button" class="btn primary grow" id="smart-save">سجّل ✓</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- نافذة: دهب -->
+<dialog id="dlg-gold" class="sheet">
+  <form id="form-gold" novalidate>
+    <div class="sheet-head"><h2 id="gold-title">دهب جديد</h2><button type="button" class="x" data-close aria-label="قفل"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <label class="field"><span>إيه هو؟</span><input id="gold-name" maxlength="40" placeholder="مثلاً: دبلة، سلسلة، سبيكة، جنيه دهب" autocomplete="off"></label>
+    <div class="field-label">العيار</div>
+    <div class="seg big" id="gold-karat">
+      <button type="button" data-v="24">24</button>
+      <button type="button" data-v="21" class="on">21</button>
+      <button type="button" data-v="18">18</button>
+    </div>
+    <label class="amount-field small"><input id="gold-grams" inputmode="decimal" placeholder="0" autocomplete="off" aria-label="الوزن"><span class="cur">جرام</span></label>
+    <p class="hint center" id="gold-preview"></p>
+    <div class="row2">
+      <label class="field grow"><span>اشتريته بكام؟ (اختياري)</span><input id="gold-cost" inputmode="decimal" placeholder="إجمالي اللي دفعته"></label>
+      <label class="field"><span>التاريخ</span><input type="date" id="gold-date"></label>
+    </div>
+    <label class="field"><span>ملاحظة (اختياري)</span><input id="gold-note" maxlength="80" placeholder="مثلاً: شبكة، هدية"></label>
+    <label class="check">
+      <input type="checkbox" id="gold-fromcash">
+      <span><b>لسه شاريه دلوقتي من رصيدي</b><small>هيتخصم تمنه من «الفلوس اللي معاك». سيبها فاضية لو الدهب عندك من زمان.</small></span>
+    </label>
+    <div class="sheet-actions">
+      <button type="button" class="btn danger-ghost" id="gold-del" hidden>مسح</button>
+      <button type="submit" class="btn primary grow">حفظ</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- نافذة: سهم / صندوق يدوي -->
+<dialog id="dlg-hold" class="sheet">
+  <form id="form-hold" novalidate>
+    <div class="sheet-head"><h2 id="hold-title">إضافة للمحفظة</h2><button type="button" class="x" data-close aria-label="قفل"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <div class="seg" id="hold-kind">
+      <button type="button" data-v="stock" class="on">سهم</button>
+      <button type="button" data-v="fund">صندوق</button>
+      <button type="button" data-v="other">تاني</button>
+    </div>
+    <div class="row2">
+      <label class="field grow"><span>الاسم</span><input id="hold-name" maxlength="40" placeholder="مثلاً: البنك التجاري الدولي"></label>
+      <label class="field"><span>الرمز (اختياري)</span><input id="hold-symbol" maxlength="12" dir="ltr" placeholder="COMI"></label>
+    </div>
+    <div class="row3">
+      <label class="field"><span>العدد</span><input id="hold-qty" inputmode="decimal" placeholder="0"></label>
+      <label class="field"><span>متوسط الشراء</span><input id="hold-avg" inputmode="decimal" placeholder="0"></label>
+      <label class="field"><span>السعر دلوقتي</span><input id="hold-price" inputmode="decimal" placeholder="0"></label>
+    </div>
+    <label class="field"><span>أو القيمة الحالية كلها</span><input id="hold-value" inputmode="decimal" placeholder="لو مش عارف العدد والسعر"></label>
+    <div class="sheet-actions">
+      <button type="button" class="btn danger-ghost" id="hold-del" hidden>مسح</button>
+      <button type="submit" class="btn primary grow">حفظ</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- نافذة: تحويل للمحفظة -->
+<dialog id="dlg-move" class="sheet">
+  <form id="form-move" novalidate>
+    <div class="sheet-head"><h2>💸 تحويل فلوس</h2><button type="button" class="x" data-close aria-label="قفل"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <div class="seg big" id="move-dir">
+      <button type="button" data-v="1" class="on">حوّلت للمحفظة</button>
+      <button type="button" data-v="-1">سحبت من المحفظة</button>
+    </div>
+    <label class="amount-field small"><input id="move-amount" inputmode="decimal" placeholder="0" autocomplete="off" aria-label="المبلغ"><span class="cur" data-cur></span></label>
+    <p class="hint center">التحويل للمحفظة بيتخصم من «الفلوس اللي معاك»، والسحب بيرجع لها.</p>
+    <div class="row2">
+      <label class="field"><span>التاريخ</span><input type="date" id="move-date"></label>
+      <label class="field grow"><span>ملاحظة (اختياري)</span><input id="move-note" maxlength="60" placeholder="مثلاً: إنستاباي"></label>
+    </div>
+    <div class="sheet-actions"><button type="submit" class="btn primary grow">تسجيل</button></div>
+  </form>
+</dialog>
+
+<!-- نافذة: سكرينات المحفظة -->
+<dialog id="dlg-shots" class="sheet">
+  <form id="form-shots" novalidate>
+    <div class="sheet-head"><h2>📸 حدّث المحفظة من سكرين</h2><button type="button" class="x" data-close aria-label="قفل"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <p class="hint">صوّر شاشات المحفظة من ثاندر أو أي تطبيق (لحد 4 صور)، والذكاء الاصطناعي هيقرا الأسهم والأرقام وأهم الملاحظات. <b>اتأكد إن المبالغ ظاهرة مش نجوم.</b></p>
+    <input type="file" id="shots-file" accept="image/*" multiple hidden>
+    <div class="thumbs" id="shots-thumbs"></div>
+    <button type="submit" class="btn primary block" id="shots-go" disabled>✨ حلّل الصور</button>
+    <div id="shots-out"></div>
+    <div id="shots-actions" hidden>
+      <label class="check"><input type="checkbox" id="shots-replace"><span><b>امسح من المحفظة اللي مش ظاهر في الصور دي</b><small>سيبها فاضية لو الصور بتوضح جزء من المحفظة بس.</small></span></label>
+      <div class="sheet-actions">
+        <button type="button" class="btn ghost" id="shots-redo">حلّل تاني</button>
+        <button type="button" class="btn primary grow" id="shots-save">احفظ في المحفظة ✓</button>
+      </div>
     </div>
   </form>
 </dialog>

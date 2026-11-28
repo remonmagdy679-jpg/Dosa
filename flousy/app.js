@@ -5,8 +5,9 @@
   const KEY = 'flousy.v1';          // مفتاح البيانات (ثابت عشان البيانات القديمة ماتضيعش)
   const LOCK_KEY = 'abuhanan.lock'; // الرقم السري (متشفّر) — منفصل عن النسخة الاحتياطية
   const PIN_LEN = 4;
-  const VIEWS = ['home', 'tx', 'debts', 'ai', 'settings'];
-  const TITLES = { home: APP, tx: 'السجل', debts: 'الديون والسلف', ai: 'المستشار ✨', settings: 'الإعدادات' };
+  const VIEWS = ['home', 'tx', 'gold', 'stocks', 'debts', 'ai', 'settings'];
+  const WEALTH = ['gold', 'stocks', 'debts'];
+  const TITLES = { home: APP, tx: 'السجل', gold: 'ثروتي', stocks: 'ثروتي', debts: 'ثروتي', ai: 'المستشار ✨', settings: 'الإعدادات' };
   const MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
   const DAYS = ['الحد', 'الاتنين', 'التلات', 'الأربع', 'الخميس', 'الجمعة', 'السبت'];
   const EXP_COLORS = ['#0f766e', '#f59e0b', '#e11d48', '#6366f1', '#10b981', '#f97316', '#0ea5e9', '#8b5cf6', '#ec4899', '#84cc16', '#06b6d4', '#a16207', '#64748b'];
@@ -95,6 +96,8 @@
       ],
       transactions: [],
       debts: [],
+      gold: { items: [], prices: { k24: 0, k21: 0, k18: 0, at: 0, source: '', url: '' } },
+      stocks: { holdings: [], cash: 0, at: 0, broker: '', notes: [], moves: [] },
     };
   }
 
@@ -132,6 +135,28 @@
         payments: (Array.isArray(x.payments) ? x.payments : []).filter(p => p && +p.amount > 0)
           .map(p => ({ id: String(p.id || uid()), amount: r2(p.amount), date: okDate(p.date) ? p.date : today(), note: String(p.note || '').slice(0, 80) })),
       }));
+    const g = d.gold && typeof d.gold === 'object' ? d.gold : {};
+    const gp = g.prices && typeof g.prices === 'object' ? g.prices : {};
+    out.gold = {
+      items: (Array.isArray(g.items) ? g.items : []).filter(x => x && x.id && +x.grams > 0).map(x => ({
+        id: String(x.id), name: String(x.name || 'دهب').slice(0, 40), karat: [24, 22, 21, 18].includes(+x.karat) ? +x.karat : 21,
+        grams: Math.round(+x.grams * 1000) / 1000, cost: Math.max(0, r2(x.cost)), fromCash: !!x.fromCash,
+        date: okDate(x.date) ? x.date : today(), note: String(x.note || '').slice(0, 80),
+      })),
+      prices: { k24: Math.max(0, r2(gp.k24)), k21: Math.max(0, r2(gp.k21)), k18: Math.max(0, r2(gp.k18)), at: +gp.at || 0, source: String(gp.source || '').slice(0, 60), url: String(gp.url || '').slice(0, 500) },
+    };
+    const st = d.stocks && typeof d.stocks === 'object' ? d.stocks : {};
+    const pos = v => Math.max(0, r2(v));
+    out.stocks = {
+      holdings: (Array.isArray(st.holdings) ? st.holdings : []).filter(x => x && x.id && x.name).map(x => ({
+        id: String(x.id), kind: ['stock', 'fund', 'cash', 'other'].includes(x.kind) ? x.kind : 'other', name: String(x.name).slice(0, 40), symbol: String(x.symbol || '').slice(0, 12),
+        qty: pos(x.qty), avg: pos(x.avg), price: pos(x.price), value: pos(x.value), cost: pos(x.cost), changePct: isFinite(+x.changePct) ? r2(x.changePct) : 0,
+      })),
+      cash: pos(st.cash), at: +st.at || 0, broker: String(st.broker || '').slice(0, 30),
+      notes: (Array.isArray(st.notes) ? st.notes : []).map(String).slice(0, 8),
+      moves: (Array.isArray(st.moves) ? st.moves : []).filter(m => m && isFinite(+m.amount) && +m.amount !== 0)
+        .map(m => ({ id: String(m.id || uid()), amount: r2(m.amount), date: okDate(m.date) ? m.date : today(), note: String(m.note || '').slice(0, 60) })),
+    };
     return out;
   }
 
@@ -151,7 +176,7 @@
   const EYE = '<svg viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
   const EYE_OFF = '<svg viewBox="0 0 24 24"><path d="M9.9 5.2A9.8 9.8 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-2.6 3.5M6.6 6.6A17 17 0 0 0 2 12s3.6 7 10 7a9.7 9.7 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/><path d="M3 3l18 18"/></svg>';
   const applyHide = () => document.body.classList.toggle('masked', !!S.hide);
-  const UI = { view: 'home', month: curYM(), txType: 'all', txCat: null, txTag: null, q: '', debtDir: 'lent', showClosed: false, setCatType: 'expense', editCat: null, newIcon: '🏷️' };
+  const UI = { view: 'home', month: curYM(), txType: 'all', txCat: null, txTag: null, wealthTab: 'gold', q: '', debtDir: 'lent', showClosed: false, setCatType: 'expense', editCat: null, newIcon: '🏷️' };
 
   /* ---------- calculations ---------- */
   const OTHER_FALLBACK = { id: '', name: 'تانية', icon: '📦', color: '#64748b' };
@@ -197,6 +222,8 @@
       if (d.dir === 'lent') c += (d.affects ? -d.amount : 0) + paid;
       else c += (d.affects ? d.amount : 0) - paid;
     }
+    for (const g of S.gold.items) if (g.fromCash && g.cost > 0) c -= g.cost;
+    for (const m of S.stocks.moves) c -= m.amount;
     return r2(c);
   }
   function daysElapsed(ym) {
@@ -308,14 +335,17 @@
         <button type="button" class="link" id="opening-skip">أبدأ من صفر</button></section>`;
     }
 
-    const net = r2(cash + lent - borrowed);
+    const W = wealthTotals();
+    const gt = goldTotals(), stt = stocksTotals();
     h += `<section class="hero">
       <div class="hero-top"><div class="hero-label">الفلوس اللي معاك دلوقتي</div><button type="button" class="eye" id="toggle-hide" aria-label="${S.hide ? 'إظهار المبالغ' : 'إخفاء المبالغ'}">${S.hide ? EYE_OFF : EYE}</button></div>
       <div class="hero-amt">${money(cash)}</div>
-      ${lent || borrowed ? `<div class="hero-net">لو كل الديون اتسددت: ${money(net)}</div>` : ''}
+      ${W.total !== cash ? `<button type="button" class="hero-net" data-view="wealth">💎 إجمالي ثروتك: ${money(W.total)} ‹</button>` : ''}
       <div class="hero-chips">
         <button type="button" data-go="debts" data-dir="lent"><span>ليا برا 🤲</span>${money(lent)}</button>
         <button type="button" data-go="debts" data-dir="borrowed"><span>عليا 🧾</span>${money(borrowed)}</button>
+        <button type="button" data-view="gold"><span>الدهب 🟡</span>${S.gold.items.length ? money(gt.value) : '<em>ضيف دهبك</em>'}</button>
+        <button type="button" data-view="stocks"><span>الأسهم 📈</span>${S.stocks.holdings.length || S.stocks.cash ? money(stt.value) : '<em>ضيف محفظتك</em>'}</button>
       </div>
       <div class="hero-actions">
         <button type="button" class="btn-in" data-add="income">+ دخل</button>
@@ -512,7 +542,7 @@
         <p class="muted" id="install-text">أندرويد (Chrome): من القائمة ⋮ اختار «تثبيت التطبيق» أو «إضافة للشاشة الرئيسية».<br>آيفون (Safari): زرار المشاركة ⬆️ ← «إضافة إلى الشاشة الرئيسية».</p>
         <button type="button" class="btn primary block" id="install-btn" hidden style="margin-top:10px">ثبّت التطبيق</button>
       </section>
-      <p class="about">${APP} · v1.3 · شغال من غير نت</p>`;
+      <p class="about">${APP} · v1.4 · شغال من غير نت</p>`;
     $('#install-btn').hidden = !deferredInstall;
   }
 
@@ -529,22 +559,29 @@
     updateHeader();
     if (UI.view === 'home') renderHome();
     else if (UI.view === 'tx') renderTx();
-    else if (UI.view === 'debts') renderDebts();
+    else if (UI.view === 'gold') renderGold();
+    else if (UI.view === 'stocks') renderStocks();
+    else if (UI.view === 'debts') { wealthHead(); renderDebts(); }
     else if (UI.view === 'ai') renderAI();
     else renderSettings();
   }
 
   function go(view) {
+    if (view === 'wealth') view = UI.wealthTab;
     if (!VIEWS.includes(view)) view = 'home';
     const changed = UI.view !== view;
     UI.view = view;
+    const isW = WEALTH.includes(view);
+    if (isW) UI.wealthTab = view;
+    $('#wealth-head').hidden = !isW;
     $$('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + view));
-    $$('.tabbar [data-view]').forEach(b => b.classList.toggle('on', b.dataset.view === view));
+    $$('.tabbar [data-view]').forEach(b => b.classList.toggle('on', b.dataset.view === view || (b.dataset.view === 'wealth' && isW)));
     render();
     document.body.classList.toggle('on-ai', view === 'ai');
     if (changed) window.scrollTo(0, view === 'ai' ? document.documentElement.scrollHeight : 0);
   }
   function nav(view) {
+    if (view === 'wealth') view = UI.wealthTab;
     if (('#' + view) === location.hash || (view === 'home' && !location.hash)) go(view);
     else location.hash = view;
   }
@@ -862,6 +899,7 @@
     { id: 'budget', label: '🎯 ميزانية الشهر الجاي', prompt: 'اعملي ميزانية مقترحة للشهر الجاي لكل تصنيف (في جدول) بناءً على دخلي ومصاريفي، ومعاها مبلغ ثابت للتحويش.' },
     { id: 'debts', label: '🤝 رتّبلي الديون', prompt: 'رتّبلي الديون اللي ليا واللي عليا: أبدأ بإيه، وأتصرف إزاي مع كل واحد.' },
     { id: 'compare', label: '📈 قارن بالشهور اللي فاتت', prompt: 'قارن الشهر ده بالشهور اللي فاتت، وقولي إيه اللي اتغيّر ولازم آخد بالي منه.' },
+    { id: 'wealth', label: '💎 حلّل ثروتي', prompt: 'حلّلي ثروتي كلها: الكاش والدهب والأسهم والديون. التوزيع ده كويس؟ وأعمل إيه عشان أحميها من الغلا وأنمّيها؟' },
     { id: 'plan', label: '🏦 خطة تحويش', prompt: 'عايز خطة تحويش واقعية: أحوّش كام في الشهر، وأحطهم فين في مصر من غير مخاطرة كبيرة، وإمتى أوصل لهدفي.' },
   ];
   const aiDefaults = () => ({ key: '', model: '', models: [], about: '', chat: [], last: null });
@@ -923,6 +961,7 @@
     }
     const { lent, borrowed } = debtTotals();
     L.push(`الإجمالي: ليه برا ${nn(lent)} — عليه ${nn(borrowed)}`);
+    L.push(wealthContext());
     if (AI.about.trim()) L.push(`\n## صاحب التطبيق كاتب عن نفسه وأهدافه\n${AI.about.trim()}`);
     return L.join('\n');
   }
@@ -937,6 +976,7 @@
 - نظّم الرد بعناوين قصيرة (##) ونقاط، وحط الأرقام المهمة بين ** **. استخدم جدول بس لو بتعرض ميزانية أو مقارنة.
 - خليك واقعي مع الحياة في مصر (الغلا، الجمعيات، الشهادات البنكية، الدهب...). لو اتكلمت عن استثمار وضّح إنها أفكار عامة مش نصيحة استثمار رسمية.
 - الرد مايزيدش عن 250 كلمة إلا لو طلب تفاصيل أكتر.
+- في الدهب والأسهم: حلّل التوزيع والمخاطرة والمكسب/الخسارة، ومتديش توصية شراء أو بيع لسهم معيّن كأنها أكيدة.
 - لو السؤال مالوش علاقة بالفلوس، رد باختصار ورجّعه للموضوع.
 
 # بيانات صاحب التطبيق المالية (محدّثة دلوقتي)
@@ -1278,15 +1318,9 @@ ${tagLines ? `\nالتفاصيل اللي اتسجلت قبل كده في كل �
 - الأرقام العربية (١٢٣) حوّلها لأرقام عادية. «ألف» = 1000، «ميت» = 100، «مية وخمسين» = 150، «ربع» و«نص» حسب الكلام.
 - لو مفيش أي مبلغ في الكلام، رجّع items فاضية واكتب في question سؤال قصير.`;
   }
-  async function geminiJSON(sys, user, schema) {
-    const mk = withSchema => JSON.stringify({
-      systemInstruction: { parts: [{ text: sys }] },
-      contents: [{ role: 'user', parts: [{ text: user }] }],
-      generationConfig: withSchema
-        ? { temperature: 0.2, responseMimeType: 'application/json', responseSchema: schema }
-        : { temperature: 0.2 },
-    });
-    const call = async (model, body) => {
+  async function geminiGenerate(bodyObj) {
+    const body = JSON.stringify(bodyObj);
+    const call = async model => {
       try {
         return await fetch(`${GEMINI}/models/${encodeURIComponent(model)}:generateContent`, {
           method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': AI.key }, body,
@@ -1294,28 +1328,48 @@ ${tagLines ? `\nالتفاصيل اللي اتسجلت قبل كده في كل �
       } catch (e) { throw netError(); }
     };
     let model = AI.model || FALLBACK_MODEL;
-    let res = await call(model, mk(true));
+    let res = await call(model);
     if (res.status === 404) {
       try {
         const list = await listModels(AI.key);
         const next = bestModel(list);
         AI.models = list;
-        if (next && next !== model) { model = AI.model = next; saveAI(); res = await call(model, mk(true)); }
+        if (next && next !== model) { model = AI.model = next; saveAI(); res = await call(model); }
       } catch (e) { /* keep original error */ }
     }
-    if (res.status === 400) {
+    return res;
+  }
+  function looseJSON(text) {
+    const t = String(text || '').replace(/^```(?:json)?\s*|\s*```$/g, '').trim();
+    try { return JSON.parse(t); } catch (e) { /* try to extract */ }
+    const m = t.match(/\{[\s\S]*\}/);
+    if (m) { try { return JSON.parse(m[0]); } catch (e) { /* ignore */ } }
+    throw new AIError('مفهمتش رد Gemini، جرّب تاني.', 0);
+  }
+  /* بيطلب من Gemini رد JSON. user ممكن يكون نص أو parts (نص + صور) */
+  async function geminiJSON(sys, user, schema, opts = {}) {
+    const parts = Array.isArray(user) ? user : [{ text: user }];
+    const base = { contents: [{ role: 'user', parts }] };
+    if (opts.tools) base.tools = opts.tools;
+    const withSchema = !!schema && !opts.tools;
+    let res = await geminiGenerate({
+      ...base, systemInstruction: { parts: [{ text: sys }] },
+      generationConfig: withSchema ? { temperature: 0.2, responseMimeType: 'application/json', responseSchema: schema } : { temperature: 0.2 },
+    });
+    if (res.status === 400 && withSchema) {
       // لو الموديل مش بيدعم الـ schema نجرّب من غيره (إلا لو المشكلة في المفتاح)
       const err = await aiFail(res.clone());
       if (/المفتاح/.test(err.message)) throw err;
-      res = await call(model, JSON.stringify({ ...JSON.parse(mk(false)), systemInstruction: { parts: [{ text: sys + '\n\nرجّع JSON بس بالشكل ده: {"items":[{"type":"expense","amount":0,"category":"","newCategoryIcon":"","tag":"","note":"","date":"","currency":""}],"question":""}' }] } }));
+      res = await geminiGenerate({
+        ...base, systemInstruction: { parts: [{ text: `${sys}\n\nرجّع JSON بس من غير أي كلام تاني${opts.shape ? ` بالشكل ده: ${opts.shape}` : ''}` }] },
+        generationConfig: { temperature: 0.2 },
+      });
     }
     if (!res.ok) throw await aiFail(res);
     const j = await res.json();
     const text = (j.candidates?.[0]?.content?.parts || []).filter(p => p.text && !p.thought).map(p => p.text).join('');
-    try { return JSON.parse(text); } catch (e) { /* try to extract */ }
-    const m = text.match(/\{[\s\S]*\}/);
-    if (m) { try { return JSON.parse(m[0]); } catch (e) { /* ignore */ } }
-    throw new AIError('مفهمتش رد Gemini، جرّب تاني.', 0);
+    const data = looseJSON(text);
+    return opts.meta ? { data, meta: j.candidates?.[0]?.groundingMetadata } : data;
   }
   function guessCat(type, name) {
     name = String(name || '').trim();
@@ -1383,7 +1437,7 @@ ${tagLines ? `\nالتفاصيل اللي اتسجلت قبل كده في كل �
     btn.disabled = true;
     btn.innerHTML = 'بصنّف <span class="typing light"><i></i><i></i><i></i></span>';
     try {
-      const out = await geminiJSON(smartPrompt(), text, SMART_SCHEMA);
+      const out = await geminiJSON(smartPrompt(), text, SMART_SCHEMA, { shape: '{"items":[{"type":"expense","amount":0,"category":"","newCategoryIcon":"","tag":"","note":"","date":"","currency":""}],"question":""}' });
       smartItems = (Array.isArray(out.items) ? out.items : []).map(normalizeSmart).filter(Boolean).slice(0, 30);
       if (!smartItems.length) toast(out.question || 'مالقيتش مبالغ — اكتب المبلغ جنب كل حاجة');
     } catch (e) {
@@ -1443,6 +1497,456 @@ ${tagLines ? `\nالتفاصيل اللي اتسجلت قبل كده في كل �
     try { rec.start(); } catch (e) { rec = null; $('#smart-mic').classList.remove('on'); }
   }
 
+  /* ---------- ثروتي: الدهب والأسهم ---------- */
+  const KARATS = [24, 21, 18];
+  const r3 = n => Math.round((+n || 0) * 1000) / 1000;
+  const gramsText = g => `${nf.format(r3(g))} جم`;
+  function goldPrice(k) {
+    const p = S.gold.prices;
+    if (p['k' + k] > 0) return p['k' + k];
+    if (p.k21 > 0) return r2(p.k21 * k / 21);
+    if (p.k24 > 0) return r2(p.k24 * k / 24);
+    return 0;
+  }
+  const goldItemValue = g => r2(g.grams * goldPrice(g.karat));
+  function goldTotals() {
+    let value = 0, cost = 0, costed = 0;
+    const grams = {};
+    for (const g of S.gold.items) {
+      const v = goldItemValue(g);
+      value += v;
+      grams[g.karat] = r3((grams[g.karat] || 0) + g.grams);
+      if (g.cost > 0) { cost += g.cost; costed += v; }
+    }
+    return { value: r2(value), cost: r2(cost), costedValue: r2(costed), grams };
+  }
+  const holdValue = h => h.value > 0 ? h.value : (h.qty > 0 && h.price > 0 ? r2(h.qty * h.price) : 0);
+  const holdCost = h => h.cost > 0 ? h.cost : (h.qty > 0 && h.avg > 0 ? r2(h.qty * h.avg) : 0);
+  function stocksTotals() {
+    let value = 0, cost = 0, costed = 0;
+    for (const h of S.stocks.holdings) {
+      const v = holdValue(h), c = holdCost(h);
+      value += v;
+      if (c > 0) { cost += c; costed += v; }
+    }
+    const moved = r2(S.stocks.moves.reduce((a, m) => a + m.amount, 0));
+    return { holdings: r2(value), value: r2(value + S.stocks.cash), cost: r2(cost), costedValue: r2(costed), moved };
+  }
+  function wealthTotals() {
+    const cash = cashNow(), gold = goldTotals().value, stocks = stocksTotals().value;
+    const { lent, borrowed } = debtTotals();
+    return { cash, gold, stocks, lent, borrowed, total: r2(cash + gold + stocks + lent - borrowed) };
+  }
+  function plBadge(value, cost) {
+    if (!(cost > 0)) return '';
+    const d = r2(value - cost), p = d / cost;
+    return `<span class="pl ${d >= 0 ? 'up' : 'down'}">${d >= 0 ? '▲' : '▼'} ${pct(Math.abs(p))} (${money(d, true)})</span>`;
+  }
+  function timeAgo(ts) {
+    if (!ts) return '';
+    const mins = Math.round((Date.now() - ts) / 60000);
+    if (mins < 1) return 'دلوقتي';
+    if (mins < 60) return `من ${mins} دقيقة`;
+    const hrs = Math.round(mins / 60);
+    if (hrs < 24) return `من ${hrs} ساعة`;
+    return dayLabel(dstr(new Date(ts)));
+  }
+
+  function wealthHead() {
+    const w = wealthTotals();
+    const parts = [
+      ['💵 كاش', w.cash, '#0f766e'], ['🟡 دهب', w.gold, '#eab308'], ['📈 أسهم', w.stocks, '#6366f1'], ['🤲 ليا', w.lent, '#f59e0b'],
+    ];
+    const pos = parts.filter(p => p[1] > 0);
+    const sum = pos.reduce((a, p) => a + p[1], 0) || 1;
+    $('#wealth-sum').innerHTML = `<section class="card wealth-card">
+      <div class="card-head"><h3>إجمالي ثروتك</h3><small>كاش + دهب + أسهم + ديون</small></div>
+      <div class="wealth-total">${money(w.total)}</div>
+      ${pos.length ? `<div class="stack">${pos.map(p => `<i style="width:${(p[1] / sum) * 100}%;background:${p[2]}"></i>`).join('')}</div>` : ''}
+      <div class="wealth-rows">${parts.map(p => `<span><small>${p[0]}</small>${money(p[1])}</span>`).join('')}<span><small>🧾 عليا</small>${money(-w.borrowed)}</span></div>
+    </section>`;
+    $$('#wealth-seg button').forEach(b => b.classList.toggle('on', b.dataset.view === UI.view));
+  }
+
+  /* --- الدهب --- */
+  function renderGold() {
+    wealthHead();
+    const p = S.gold.prices, t = goldTotals();
+    const k21 = goldPrice(21);
+    let h = `<section class="card gold-price">
+      <div class="card-head"><h3>🟡 سعر الدهب</h3><small>${p.at ? `${esc(p.source || '')} · ${timeAgo(p.at)}` : 'لسه ماتحدّثش'}</small></div>
+      <div class="gp-main"><span>جرام عيار 21</span><b>${k21 ? money(k21) : '—'}</b></div>
+      <div class="gp-sub">${KARATS.filter(k => k !== 21).map(k => `<span>عيار ${k}: <b>${goldPrice(k) ? money(goldPrice(k)) : '—'}</b></span>`).join('')}</div>
+      <div class="gp-actions">
+        <button type="button" class="btn primary" id="gold-refresh">🔄 حدّث السعر من النت</button>
+        <button type="button" class="btn" id="gold-manual">✏️ بإيدي</button>
+      </div>
+      <div class="gp-edit" id="gp-edit" hidden>
+        <input id="gp-k21" inputmode="decimal" placeholder="سعر جرام 21" value="${p.k21 || ''}">
+        <button type="button" class="btn primary" id="gp-save">حفظ</button>
+      </div>
+      ${p.url ? `<a class="gp-src" href="${esc(p.url)}" target="_blank" rel="noopener">المصدر ↗</a>` : ''}
+    </section>`;
+    if (S.gold.items.length) {
+      h += `<section class="card"><div class="card-head"><h3>دهبك</h3><small>${Object.entries(t.grams).sort((a, b) => b[0] - a[0]).map(([k, g]) => `${gramsText(g)} عيار ${k}`).join(' · ')}</small></div>
+        <div class="gold-total"><span>قيمته دلوقتي</span><b>${money(t.value)}</b>${plBadge(t.costedValue, t.cost)}</div>
+        ${S.gold.items.slice().sort((a, b) => goldItemValue(b) - goldItemValue(a)).map(g => `<button type="button" class="asset" data-gold="${g.id}">
+          <span class="ic gold-ic">${g.karat}</span>
+          <span class="tx-main"><b>${esc(g.name)}</b><small>${gramsText(g.grams)} · عيار ${g.karat}${g.note ? ' · ' + esc(g.note) : ''}</small></span>
+          <span class="asset-amt">${money(goldItemValue(g))}${plBadge(goldItemValue(g), g.cost)}</span></button>`).join('')}
+      </section>`;
+    } else {
+      h += `<div class="card">${empty('ضيف الدهب اللي عندك (دبل، سلاسل، سبايك...) وهنحسبلك قيمته بسعر النهارده', '🟡')}</div>`;
+    }
+    h += `<button type="button" class="btn primary block" id="gold-add" style="margin-top:14px">+ ضيف دهب</button>`;
+    $('#gold-body').innerHTML = h;
+  }
+
+  async function refreshGoldPrice(btn) {
+    if (!AI.key) { toast('وصّل المستشار بـ Gemini الأول عشان يجيب السعر، أو اكتبه بإيدك'); return; }
+    btn.disabled = true;
+    btn.innerHTML = 'بدوّر على السعر <span class="typing light"><i></i><i></i><i></i></span>';
+    try {
+      const { data, meta } = await geminiJSON(
+        'إنت بتجيب أسعار الدهب في مصر من النت بدقة. استخدم بحث جوجل، وماتخمّنش أي رقم.',
+        `دوّر على سعر جرام الدهب في مصر النهارده (${today()}) بالجنيه المصري — سعر البيع في محلات الصاغة — لعيار 24 و21 و18.
+رجّع JSON بس من غير أي كلام تاني بالشكل ده: {"k24": رقم, "k21": رقم, "k18": رقم, "date": "YYYY-MM-DD", "source": "اسم الموقع"}`,
+        null, { tools: [{ google_search: {} }], meta: true });
+      const k21 = parseAmount(String(data.k21 ?? ''));
+      if (!(k21 > 100)) throw new AIError('مقدرتش ألاقي سعر موثوق دلوقتي. جرّب تاني أو اكتبه بإيدك.', 0);
+      let k24 = parseAmount(String(data.k24 ?? '')), k18 = parseAmount(String(data.k18 ?? ''));
+      if (!(k24 > k21)) k24 = r2(k21 * 24 / 21);
+      if (!(k18 > 0 && k18 < k21)) k18 = r2(k21 * 18 / 21);
+      const chunk = (meta?.groundingChunks || []).find(c => c.web?.uri);
+      S.gold.prices = { k24, k21, k18, at: Date.now(), source: String(data.source || chunk?.web?.title || 'بحث جوجل').slice(0, 60), url: String(chunk?.web?.uri || '').slice(0, 500) };
+      save();
+      render();
+      toast(`جرام 21 دلوقتي ${nf.format(k21)} ${S.currency} ✓`);
+    } catch (e) {
+      toast(e.message || 'حصلت مشكلة');
+      btn.disabled = false;
+      btn.textContent = '🔄 حدّث السعر من النت';
+    }
+  }
+  function saveManualGoldPrice() {
+    const k21 = parseAmount($('#gp-k21').value);
+    if (!(k21 > 0)) return invalid('#gp-k21', 'اكتب سعر جرام 21');
+    S.gold.prices = { k21, k24: r2(k21 * 24 / 21), k18: r2(k21 * 18 / 21), at: Date.now(), source: 'يدوي', url: '' };
+    save(); render(); toast('السعر اتحفظ ✓');
+  }
+
+  let editGold = null, goldKarat = 21;
+  function paintGoldForm() {
+    $$('#gold-karat button').forEach(b => b.classList.toggle('on', +b.dataset.v === goldKarat));
+    const grams = parseAmount($('#gold-grams').value);
+    const price = goldPrice(goldKarat);
+    $('#gold-preview').innerHTML = grams > 0 && price ? `قيمتها بسعر النهارده ≈ ${money(grams * price)}` : (price ? '' : 'حدّث سعر الدهب عشان نحسب القيمة');
+  }
+  function openGold(id) {
+    const g = id ? S.gold.items.find(x => x.id === id) : null;
+    editGold = g;
+    goldKarat = g ? g.karat : 21;
+    $('#gold-title').textContent = g ? 'تعديل' : 'دهب جديد';
+    $('#gold-name').value = g ? g.name : '';
+    $('#gold-grams').value = g ? g.grams : '';
+    $('#gold-cost').value = g && g.cost ? g.cost : '';
+    $('#gold-date').value = g ? g.date : today();
+    $('#gold-note').value = g ? g.note : '';
+    $('#gold-fromcash').checked = g ? g.fromCash : false;
+    $('#gold-del').hidden = !g;
+    paintGoldForm();
+    openDlg('#dlg-gold');
+    if (!g) setTimeout(() => $('#gold-name').focus(), 80);
+  }
+  function submitGold() {
+    const name = $('#gold-name').value.trim().slice(0, 40) || 'دهب';
+    const grams = r3(parseAmount($('#gold-grams').value));
+    if (!(grams > 0)) return invalid('#gold-grams', 'اكتب الوزن بالجرام');
+    const costRaw = $('#gold-cost').value.trim();
+    const cost = costRaw ? parseAmount(costRaw) : 0;
+    if (costRaw && !(cost >= 0)) return invalid('#gold-cost', 'اكتب رقم صحيح');
+    const fromCash = $('#gold-fromcash').checked;
+    if (fromCash && !(cost > 0)) return invalid('#gold-cost', 'اكتب اشتريته بكام عشان نخصمه من رصيدك');
+    const fields = { name, karat: goldKarat, grams, cost: r2(cost), fromCash, date: $('#gold-date').value || today(), note: $('#gold-note').value.trim().slice(0, 80) };
+    const wasEdit = !!editGold;
+    if (editGold) Object.assign(editGold, fields);
+    else S.gold.items.push({ id: uid(), ...fields });
+    save();
+    closeDlg('#dlg-gold');
+    if (UI.view !== 'gold') nav('gold'); else render();
+    toast(wasEdit ? 'اتعدّل ✓' : 'الدهب اتضاف 🟡');
+  }
+
+  /* --- الأسهم --- */
+  const KIND_LABEL = { stock: 'سهم', fund: 'صندوق', cash: 'كاش', other: 'تاني' };
+  function renderStocks() {
+    wealthHead();
+    const st = S.stocks, t = stocksTotals();
+    let h = `<section class="card stocks-sum">
+      <div class="card-head"><h3>📈 محفظتك${st.broker ? ' — ' + esc(st.broker) : ''}</h3><small>${st.at ? `اتحدّثت ${timeAgo(st.at)}` : 'لسه ماتحدّثتش'}</small></div>
+      <div class="gold-total"><span>القيمة دلوقتي</span><b>${money(t.value)}</b>${plBadge(t.costedValue, t.cost)}</div>
+      <div class="st-rows">
+        <span><small>في الأسهم والصناديق</small>${money(t.holdings)}</span>
+        <span><small>كاش في المحفظة</small>${money(st.cash)}</span>
+        <span><small>صافي اللي حوّلته</small>${money(t.moved)}</span>
+        ${t.moved > 0 ? `<span><small>مكسبك من التحويلات</small><b class="${t.value - t.moved >= 0 ? 'up' : 'down'}">${money(t.value - t.moved, true)}</b></span>` : ''}
+      </div>
+      <div class="gp-actions">
+        <button type="button" class="btn primary" id="shots-open">📸 حدّث من سكرين</button>
+        <button type="button" class="btn" id="hold-add">+ يدوي</button>
+      </div>
+      <button type="button" class="btn block move-btn" id="move-add">💸 حوّلت / سحبت فلوس من المحفظة</button>
+    </section>`;
+    if (st.notes.length) {
+      h += `<section class="card"><div class="card-head"><h3>📌 الذكاء الاصطناعي لاحظ</h3><small>من آخر سكرين</small></div>
+        <ul class="insights">${st.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul></section>`;
+    }
+    if (st.holdings.length) {
+      h += `<section class="card"><div class="card-head"><h3>اللي في المحفظة</h3><small>${st.holdings.length}</small></div>
+        ${st.holdings.slice().sort((a, b) => holdValue(b) - holdValue(a)).map(x => {
+          const v = holdValue(x), c = holdCost(x);
+          const sub = [KIND_LABEL[x.kind] || '', x.qty ? `${nf.format(x.qty)} ${x.kind === 'fund' ? 'وثيقة' : 'سهم'}` : '', x.avg ? `متوسط ${nf.format(x.avg)}` : '', x.price ? `السعر ${nf.format(x.price)}` : ''].filter(Boolean).join(' · ');
+          return `<button type="button" class="asset" data-hold="${x.id}">
+            <span class="ic stock-ic">${esc((x.symbol || x.name).slice(0, 4))}</span>
+            <span class="tx-main"><b>${esc(x.name)}${x.symbol && x.symbol !== x.name ? ` <span class="tagc" dir="ltr">${esc(x.symbol)}</span>` : ''}</b><small>${sub}</small></span>
+            <span class="asset-amt">${money(v)}${c > 0 ? plBadge(v, c) : (x.changePct ? `<span class="pl ${x.changePct >= 0 ? 'up' : 'down'}">${x.changePct >= 0 ? '▲' : '▼'} ${Math.abs(x.changePct)}%</span>` : '')}</span></button>`;
+        }).join('')}
+      </section>`;
+    } else {
+      h += `<div class="card">${empty('صوّر شاشة المحفظة من ثاندر (أو أي تطبيق) والذكاء الاصطناعي هيقرا الأسهم والأرقام ويحطها هنا', '📸')}</div>`;
+    }
+    if (st.moves.length) {
+      h += `<details class="card moves"><summary>💸 التحويلات (${st.moves.length})</summary><ul>
+        ${st.moves.slice().sort((a, b) => b.date.localeCompare(a.date)).map(m => `<li><span>${fmtDay(m.date)} · ${m.amount >= 0 ? 'حوّلت للمحفظة' : 'سحبت'}${m.note ? ' · ' + esc(m.note) : ''}</span>${money(Math.abs(m.amount))}<button type="button" data-delmove="${m.id}" aria-label="مسح">×</button></li>`).join('')}
+      </ul></details>`;
+    }
+    $('#stocks-body').innerHTML = h;
+  }
+
+  let editHold = null, holdKind = 'stock';
+  function openHold(id) {
+    const x = id ? S.stocks.holdings.find(y => y.id === id) : null;
+    editHold = x;
+    holdKind = x ? x.kind : 'stock';
+    $('#hold-title').textContent = x ? 'تعديل' : 'إضافة للمحفظة';
+    $('#hold-name').value = x ? x.name : '';
+    $('#hold-symbol').value = x ? x.symbol : '';
+    $('#hold-qty').value = x && x.qty ? x.qty : '';
+    $('#hold-avg').value = x && x.avg ? x.avg : '';
+    $('#hold-price').value = x && x.price ? x.price : '';
+    $('#hold-value').value = x && x.value ? x.value : '';
+    $('#hold-del').hidden = !x;
+    $$('#hold-kind button').forEach(b => b.classList.toggle('on', b.dataset.v === holdKind));
+    openDlg('#dlg-hold');
+  }
+  function submitHold() {
+    const name = $('#hold-name').value.trim().slice(0, 40);
+    if (!name) return invalid('#hold-name', 'اكتب اسم السهم أو الصندوق');
+    const num = sel => { const v = $(sel).value.trim(); return v ? parseAmount(v) : 0; };
+    const qty = num('#hold-qty'), avg = num('#hold-avg'), price = num('#hold-price');
+    let value = num('#hold-value');
+    if (qty > 0 && price > 0) value = r2(qty * price);
+    if (!(value > 0)) return invalid('#hold-value', 'اكتب القيمة الحالية، أو العدد والسعر');
+    const fields = { kind: holdKind, name, symbol: $('#hold-symbol').value.trim().toUpperCase().slice(0, 12), qty: qty || 0, avg: avg || 0, price: price || 0, value, cost: 0, changePct: editHold ? editHold.changePct : 0 };
+    if (editHold) Object.assign(editHold, fields);
+    else S.stocks.holdings.push({ id: uid(), ...fields });
+    S.stocks.at = Date.now();
+    save(); closeDlg('#dlg-hold'); render(); toast('اتحفظ ✓');
+  }
+
+  let moveDir = 1;
+  function openMove() {
+    moveDir = 1;
+    $$('#move-dir button').forEach(b => b.classList.toggle('on', +b.dataset.v === moveDir));
+    $('#move-amount').value = '';
+    $('#move-date').value = today();
+    $('#move-note').value = '';
+    openDlg('#dlg-move');
+    setTimeout(() => $('#move-amount').focus(), 80);
+  }
+  function submitMove() {
+    const amount = parseAmount($('#move-amount').value);
+    if (!(amount > 0)) return invalid('#move-amount', 'اكتب المبلغ');
+    S.stocks.moves.push({ id: uid(), amount: r2(amount * moveDir), date: $('#move-date').value || today(), note: $('#move-note').value.trim().slice(0, 60) });
+    save(); closeDlg('#dlg-move'); render();
+    toast(moveDir > 0 ? 'اتسجل — اتخصم من رصيدك ✓' : 'اتسجل — رجع لرصيدك ✓');
+  }
+
+  /* --- قراءة سكرينات المحفظة بالذكاء الاصطناعي --- */
+  const SHOTS_SCHEMA = {
+    type: 'OBJECT',
+    properties: {
+      broker: { type: 'STRING' },
+      hidden: { type: 'BOOLEAN' },
+      total: { type: 'NUMBER' },
+      cash: { type: 'NUMBER' },
+      holdings: {
+        type: 'ARRAY',
+        items: {
+          type: 'OBJECT',
+          properties: {
+            kind: { type: 'STRING', enum: ['stock', 'fund', 'cash', 'other'] },
+            name: { type: 'STRING' },
+            symbol: { type: 'STRING' },
+            qty: { type: 'NUMBER' },
+            avg: { type: 'NUMBER' },
+            price: { type: 'NUMBER' },
+            value: { type: 'NUMBER' },
+            cost: { type: 'NUMBER' },
+            changePct: { type: 'NUMBER' },
+          },
+          required: ['kind', 'name'],
+        },
+      },
+      insights: { type: 'ARRAY', items: { type: 'STRING' } },
+    },
+    required: ['holdings', 'insights'],
+  };
+  const SHOTS_PROMPT = `دي سكرينات من تطبيق استثمار أو بورصة (زي ثاندر) لمحفظة صاحب تطبيق مصاريف في مصر. طلّع منها كل المعلومات المهمة عن فلوسه.
+القواعد:
+- holdings: كل سهم أو صندوق أو هدف ادخار (زي «كلاودز») ظاهر. kind: stock للسهم، fund للصناديق والكلاودز، cash للكاش، other لأي حاجة تانية.
+  الاسم والرمز زي ما هم مكتوبين. qty = عدد الأسهم/الوثائق، avg = متوسط سعر الشراء، price = السعر الحالي، value = القيمة السوقية الحالية، cost = إجمالي التكلفة لو ظاهر، changePct = نسبة الربح/الخسارة أو التغيّر (رقم، بالسالب لو خسارة).
+- لو السكرين بيوضح إجماليات بس (زي قيمة «المحفظة» وقيمة «كلاودز»)، حط كل واحدة كـ holding باسمها. ماتحطّش «إجمالي الثروة» نفسه كـ holding عشان الفلوس ماتتحسبش مرتين.
+- total = إجمالي قيمة الحساب لو ظاهر. cash = الكاش أو «القوة الشرائية» المتاحة لو ظاهرة.
+- الأرقام زي ما هي بالظبط من غير تقريب، ومتألّفش أي رقم مش ظاهر — سيبه فاضي.
+- لو المبالغ مستخبية بنجوم (*****) حط hidden = true.
+- broker: اسم التطبيق لو باين.
+- insights: من 3 لـ 6 ملاحظات قصيرة بالعامية المصرية تفيد في فهم وتنظيم فلوسه: توزيع المحفظة، أكبر مكسب أو خسارة، أوامر قيد التنفيذ، كاش متاح، أي حاجة تستاهل ينتبه لها. من غير توصيات شراء أو بيع أكيدة.`;
+  let shotImgs = [], shotResult = null;
+  function fileToJpeg(file, max = 1600) {
+    return new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        const s = Math.min(1, max / Math.max(img.width, img.height));
+        const c = document.createElement('canvas');
+        c.width = Math.round(img.width * s);
+        c.height = Math.round(img.height * s);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        const dataUrl = c.toDataURL('image/jpeg', 0.85);
+        URL.revokeObjectURL(url);
+        resolve({ b64: dataUrl.split(',')[1], thumb: dataUrl });
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('الصورة دي مش مفهومة')); };
+      img.src = url;
+    });
+  }
+  function openShots() {
+    if (!AI.key) { toast('وصّل المستشار بـ Gemini الأول (مجاني)'); return nav('ai'); }
+    shotImgs = [];
+    shotResult = null;
+    $('#shots-replace').checked = false;
+    paintShots();
+    openDlg('#dlg-shots');
+  }
+  function paintShots() {
+    $('#shots-thumbs').innerHTML = shotImgs.map((s, i) => `<span class="thumb"><img src="${s.thumb}" alt=""><button type="button" data-delshot="${i}" aria-label="شيل الصورة">×</button></span>`).join('')
+      + (shotImgs.length < 4 ? `<label class="thumb add" for="shots-file"><span>📷</span><small>${shotImgs.length ? 'صورة كمان' : 'اختار صور'}</small></label>` : '');
+    $('#shots-go').hidden = !!shotResult;
+    $('#shots-go').disabled = !shotImgs.length;
+    $('#shots-actions').hidden = !shotResult;
+    const r = shotResult;
+    if (!r) { $('#shots-out').innerHTML = ''; return; }
+    let h = '';
+    if (r.hidden && !r.holdings.some(x => x.value > 0)) h += `<p class="swarn">⚠️ المبالغ مستخبية بنجوم في السكرين. اظهرها في التطبيق (زرار العين) وصوّر تاني.</p>`;
+    h += `<div class="field-label">لقيت ده${r.broker ? ' في ' + esc(r.broker) : ''} — راجعه قبل الحفظ</div>`;
+    if (r.total > 0 || r.cash > 0) h += `<div class="st-rows">${r.total > 0 ? `<span><small>إجمالي الحساب</small>${money(r.total)}</span>` : ''}${r.cash > 0 ? `<span><small>كاش / قوة شرائية</small>${money(r.cash)}</span>` : ''}</div>`;
+    h += r.holdings.map((x, i) => `<div class="sitem in"><div class="srow"><b class="grow">${esc(x.name)}${x.symbol ? ` <span class="tagc" dir="ltr">${esc(x.symbol)}</span>` : ''}</b>
+        <span class="muted">${KIND_LABEL[x.kind] || ''}</span><button type="button" class="sdel" data-delhold-r="${i}" aria-label="شيل">×</button></div>
+        <small class="snote">${[x.qty ? `${nf.format(x.qty)} سهم` : '', x.avg ? `متوسط ${nf.format(x.avg)}` : '', x.price ? `السعر ${nf.format(x.price)}` : '', holdValue(x) ? `القيمة ${nf.format(holdValue(x))}` : 'القيمة مش ظاهرة', x.changePct ? `${x.changePct > 0 ? '+' : ''}${x.changePct}%` : ''].filter(Boolean).join(' · ')}</small></div>`).join('');
+    if (r.insights.length) h += `<div class="field-label">📌 لاحظت</div><ul class="insights">${r.insights.map(n => `<li>${esc(n)}</li>`).join('')}</ul>`;
+    $('#shots-out').innerHTML = h;
+  }
+  async function addShotFiles(files) {
+    for (const f of [...files].slice(0, 4 - shotImgs.length)) {
+      if (!f.type.startsWith('image/')) continue;
+      try { shotImgs.push(await fileToJpeg(f)); } catch (e) { toast(e.message); }
+    }
+    shotResult = null;
+    paintShots();
+  }
+  function cleanHolding(x) {
+    const n = v => { const a = parseAmount(String(v ?? '')); return a > 0 ? a : 0; };
+    const ch = parseFloat(String(x.changePct ?? '').replace(/[^\d.\-]/g, ''));
+    return {
+      kind: ['stock', 'fund', 'cash', 'other'].includes(x.kind) ? x.kind : 'other',
+      name: String(x.name || '').trim().slice(0, 40), symbol: String(x.symbol || '').trim().toUpperCase().slice(0, 12),
+      qty: n(x.qty), avg: n(x.avg), price: n(x.price), value: n(x.value), cost: n(x.cost), changePct: isFinite(ch) ? Math.round(ch * 100) / 100 : 0,
+    };
+  }
+  async function runShots() {
+    if (!shotImgs.length) return;
+    const btn = $('#shots-go');
+    btn.disabled = true;
+    btn.innerHTML = 'بقرا الصور <span class="typing light"><i></i><i></i><i></i></span>';
+    try {
+      const parts = [{ text: 'دي السكرينات:' }, ...shotImgs.map(s => ({ inline_data: { mime_type: 'image/jpeg', data: s.b64 } }))];
+      const out = await geminiJSON(SHOTS_PROMPT, parts, SHOTS_SCHEMA, { shape: '{"broker":"","hidden":false,"total":0,"cash":0,"holdings":[{"kind":"stock","name":"","symbol":"","qty":0,"avg":0,"price":0,"value":0,"cost":0,"changePct":0}],"insights":[""]}' });
+      const holdings = (Array.isArray(out.holdings) ? out.holdings : []).map(cleanHolding).filter(x => x.name).slice(0, 60);
+      const insights = (Array.isArray(out.insights) ? out.insights : []).map(s => String(s).trim()).filter(Boolean).slice(0, 8);
+      const num = v => { const a = parseAmount(String(v ?? '')); return a > 0 ? a : 0; };
+      if (!holdings.length && !insights.length) throw new AIError('مالقيتش بيانات محفظة في الصور دي. جرّب سكرين أوضح لصفحة المحفظة.', 0);
+      shotResult = { broker: String(out.broker || '').slice(0, 30), hidden: !!out.hidden, total: num(out.total), cash: num(out.cash), holdings, insights };
+    } catch (e) {
+      toast(e.message || 'حصلت مشكلة');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '✨ حلّل الصور';
+      paintShots();
+    }
+  }
+  function saveShots() {
+    const r = shotResult;
+    if (!r) return;
+    const st = S.stocks;
+    const keep = new Set();
+    for (const x of r.holdings) {
+      const ex = st.holdings.find(y => (x.symbol && y.symbol === x.symbol) || y.name === x.name);
+      if (ex) {
+        ex.kind = x.kind; ex.name = x.name;
+        for (const k of ['symbol', 'qty', 'avg', 'price', 'value', 'cost', 'changePct']) if (x[k]) ex[k] = x[k];
+        if (x.value && !x.price) ex.price = 0;
+        keep.add(ex.id);
+      } else {
+        const id = uid();
+        st.holdings.push({ id, ...x });
+        keep.add(id);
+      }
+    }
+    if ($('#shots-replace').checked) st.holdings = st.holdings.filter(y => keep.has(y.id));
+    if (r.cash > 0) st.cash = r.cash;
+    if (r.broker) st.broker = r.broker;
+    if (r.insights.length) st.notes = r.insights;
+    st.at = Date.now();
+    shotImgs = []; shotResult = null;
+    save();
+    closeDlg('#dlg-shots');
+    if (UI.view !== 'stocks') nav('stocks'); else render();
+    toast('المحفظة اتحدّثت 📈');
+  }
+
+  /* --- للمستشار --- */
+  function wealthContext() {
+    const L = [];
+    const g = goldTotals(), p = S.gold.prices;
+    L.push('\n## الدهب');
+    L.push(`سعر جرام 21: ${goldPrice(21) ? nn(goldPrice(21)) : 'مش متحدّث'}${p.at ? ` (اتحدّث ${dstr(new Date(p.at))}، ${p.source})` : ''}`);
+    if (S.gold.items.length) {
+      L.push(S.gold.items.map(x => `- ${x.name}: عيار ${x.karat}، ${r3(x.grams)} جم = ${nn(goldItemValue(x))}${x.cost ? ` (اشتراه بـ ${nn(x.cost)} في ${x.date})` : ''}`).join('\n'));
+      L.push(`إجمالي الدهب: ${nn(g.value)}${g.cost ? ` — اتشرى بـ ${nn(g.cost)}` : ''}`);
+    } else L.push('مفيش دهب متسجّل');
+    const st = S.stocks, t = stocksTotals();
+    L.push(`\n## الأسهم والاستثمار${st.broker ? ` (${st.broker})` : ''}${st.at ? ` — آخر تحديث ${dstr(new Date(st.at))}` : ''}`);
+    if (st.holdings.length) {
+      L.push(st.holdings.map(x => `- ${x.name}${x.symbol ? ` (${x.symbol})` : ''} [${KIND_LABEL[x.kind]}]: ${x.qty ? `${x.qty} × ` : ''}${x.price ? `سعر ${x.price}` : ''}${x.avg ? `، متوسط ${x.avg}` : ''} = ${nn(holdValue(x))}${x.changePct ? ` (${x.changePct}%)` : ''}`).join('\n'));
+    } else L.push('مفيش أسهم متسجّلة');
+    L.push(`كاش في المحفظة: ${nn(st.cash)} — إجمالي المحفظة: ${nn(t.value)} — صافي التحويلات ليها من رصيده: ${nn(t.moved)}`);
+    if (st.notes.length) L.push(`ملاحظات من آخر سكرين: ${st.notes.join('؛ ')}`);
+    const w = wealthTotals();
+    L.push(`\n## إجمالي الثروة: ${nn(w.total)} (كاش ${nn(w.cash)}، دهب ${nn(w.gold)}، أسهم ${nn(w.stocks)}، ليه برا ${nn(w.lent)}، عليه ${nn(w.borrowed)})`);
+    return L.join('\n');
+  }
+
   /* ---------- events ---------- */
   document.addEventListener('click', async e => {
     const t = e.target.closest('button, a');
@@ -1452,6 +1956,18 @@ ${tagLines ? `\nالتفاصيل اللي اتسجلت قبل كده في كل �
     if (ds.k) return padKey(ds.k);
     if (ds.aiAsk) return startAsk(ds.aiAsk);
     if (ds.quick) { const q = QUICK.find(x => x.id === ds.quick); return q && askAI(q.prompt); }
+    if (ds.gold) return openGold(ds.gold);
+    if (ds.hold) return openHold(ds.hold);
+    if (ds.delshot) { shotImgs.splice(+ds.delshot, 1); shotResult = null; return paintShots(); }
+    if (ds.delholdR) { shotResult.holdings.splice(+ds.delholdR, 1); return paintShots(); }
+    if (ds.delmove) {
+      if (!(await ask('تمسح التحويل ده؟'))) return;
+      S.stocks.moves = S.stocks.moves.filter(m => m.id !== ds.delmove);
+      save(); return render();
+    }
+    if (t.closest('#gold-karat')) { goldKarat = +ds.v; return paintGoldForm(); }
+    if (t.closest('#hold-kind')) { holdKind = ds.v; return $$('#hold-kind button').forEach(b => b.classList.toggle('on', b.dataset.v === holdKind)); }
+    if (t.closest('#move-dir')) { moveDir = +ds.v; return $$('#move-dir button').forEach(b => b.classList.toggle('on', +b.dataset.v === moveDir)); }
     if (ds.stype) {
       const it = smartItems[+ds.stype];
       it.type = it.type === 'income' ? 'expense' : 'income';
@@ -1468,7 +1984,7 @@ ${tagLines ? `\nالتفاصيل اللي اتسجلت قبل كده في كل �
       return askAI(prev.text);
     }
     if (ds.view) return nav(ds.view);
-    if (t.id === 'fab') return UI.view === 'debts' ? openDebt(null, UI.debtDir) : openTx(null, 'expense');
+    if (t.id === 'fab') return UI.view === 'debts' ? openDebt(null, UI.debtDir) : UI.view === 'gold' ? openGold() : UI.view === 'stocks' ? openShots() : openTx(null, 'expense');
     if (ds.add) return openTx(null, ds.add);
     if (ds.go) { if (ds.dir) UI.debtDir = ds.dir; return nav(ds.go); }
     if (ds.tx) return openTx(ds.tx);
@@ -1483,6 +1999,25 @@ ${tagLines ? `\nالتفاصيل اللي اتسجلت قبل كده في كل �
       case 'clear-cat': UI.txCat = null; UI.txTag = null; return renderTx();
       case 'clear-tag': UI.txTag = null; return renderTx();
       case 'open-smart': return openSmart();
+      case 'gold-refresh': return refreshGoldPrice(t);
+      case 'gold-manual': { const e = $('#gp-edit'); e.hidden = !e.hidden; if (!e.hidden) $('#gp-k21').focus(); return; }
+      case 'gp-save': return saveManualGoldPrice();
+      case 'gold-add': return openGold();
+      case 'gold-del': {
+        if (!editGold || !(await ask(`تمسح «${editGold.name}»؟`))) return;
+        S.gold.items = S.gold.items.filter(x => x.id !== editGold.id);
+        save(); closeDlg('#dlg-gold'); render(); return toast('اتمسح');
+      }
+      case 'shots-open': return openShots();
+      case 'hold-add': return openHold();
+      case 'hold-del': {
+        if (!editHold || !(await ask(`تمسح «${editHold.name}» من المحفظة؟`))) return;
+        S.stocks.holdings = S.stocks.holdings.filter(x => x.id !== editHold.id);
+        save(); closeDlg('#dlg-hold'); render(); return toast('اتمسح');
+      }
+      case 'move-add': return openMove();
+      case 'shots-save': return saveShots();
+      case 'shots-redo': shotResult = null; return paintShots();
       case 'tx-smart': closeDlg('#dlg-tx'); return openSmart();
       case 'smart-mic': return toggleMic();
       case 'smart-redo': smartItems = []; paintSmart(); return $('#smart-text').focus();
@@ -1611,6 +2146,7 @@ ${tagLines ? `\nالتفاصيل اللي اتسجلت قبل كده في كل �
     else if (t.id === 'set-budget') { const v = parseAmount(t.value); S.budget = v > 0 ? v : 0; save(); toast(S.budget ? 'الميزانية اتحفظت ✓' : 'الميزانية اتشالت'); }
     else if (t.id === 'set-opening') { const v = t.value.trim() ? parseAmount(t.value) : 0; if (isNaN(v)) return invalid('#set-opening', 'اكتب رقم صحيح'); S.opening = v; S.onboarded = true; save(); toast('اتحفظ ✓'); }
     else if (t.id === 'imp-file') importFile(t);
+    else if (t.id === 'shots-file') { addShotFiles(t.files); t.value = ''; }
     else if (t.id === 'ai-model') { AI.model = t.value; saveAI(); toast('الموديل اتغيّر ✓'); }
     else if (t.classList.contains('scat')) { smartItems[+t.dataset.i].catKey = t.value; }
     else if (t.id === 'ai-about') { AI.about = t.value.trim().slice(0, 600); saveAI(); toast('اتحفظ ✓ المستشار هياخده في اعتباره'); }
@@ -1671,6 +2207,11 @@ ${tagLines ? `\nالتفاصيل اللي اتسجلت قبل كده في كل �
     else if (t.classList.contains('stag')) it.tag = t.value.trim().slice(0, 30);
   });
   $('#form-smart').addEventListener('submit', e => { e.preventDefault(); runSmart(); });
+  $('#form-gold').addEventListener('submit', e => { e.preventDefault(); submitGold(); });
+  $('#form-hold').addEventListener('submit', e => { e.preventDefault(); submitHold(); });
+  $('#form-move').addEventListener('submit', e => { e.preventDefault(); submitMove(); });
+  $('#form-shots').addEventListener('submit', e => { e.preventDefault(); runShots(); });
+  $('#gold-grams').addEventListener('input', paintGoldForm);
   $('#dlg-smart').addEventListener('close', () => { if (rec) rec.stop(); });
   if (!SpeechRec) $('#smart-mic').hidden = true;
 
