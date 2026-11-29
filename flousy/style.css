@@ -998,3 +998,9 @@ body.on-ai .toast { bottom: calc(var(--tab-h) + 80px + env(safe-area-inset-botto
 #shots-out { display: grid; gap: 8px; }
 #shots-out .sitem { gap: 4px; }
 #shots-actions { display: grid; gap: 10px; }
+
+/* ===== حركة الديون في السجل + عائد الصناديق ===== */
+.debt-ic { background: var(--owed-soft); }
+.tagc.debt-tag { color: var(--owed); background: var(--owed-soft); }
+.accr { color: var(--in) !important; font-size: 12px !important; white-space: normal !important; }
+.est { font-size: 11px; color: var(--muted); }

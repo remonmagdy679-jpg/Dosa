@@ -131,7 +131,7 @@
       .map(x => ({
         id: String(x.id), dir: x.dir, person: String(x.person || 'من غير اسم').slice(0, 40), amount: r2(x.amount),
         date: okDate(x.date) ? x.date : today(), due: okDate(x.due) ? x.due : '', note: String(x.note || '').slice(0, 120),
-        affects: x.affects !== false, at: +x.at || 0,
+        affects: x.affects !== false, at: +x.at || 0, purpose: String(x.purpose || '').slice(0, 120),
         payments: (Array.isArray(x.payments) ? x.payments : []).filter(p => p && +p.amount > 0)
           .map(p => ({ id: String(p.id || uid()), amount: r2(p.amount), date: okDate(p.date) ? p.date : today(), note: String(p.note || '').slice(0, 80) })),
       }));
@@ -151,6 +151,8 @@
       holdings: (Array.isArray(st.holdings) ? st.holdings : []).filter(x => x && x.id && x.name).map(x => ({
         id: String(x.id), kind: ['stock', 'fund', 'cash', 'other'].includes(x.kind) ? x.kind : 'other', name: String(x.name).slice(0, 40), symbol: String(x.symbol || '').slice(0, 12),
         qty: pos(x.qty), avg: pos(x.avg), price: pos(x.price), value: pos(x.value), cost: pos(x.cost), changePct: isFinite(+x.changePct) ? r2(x.changePct) : 0,
+        rate: Math.min(100, pos(x.rate)), at: +x.at || +st.at || 0,
+        hist: (Array.isArray(x.hist) ? x.hist : []).filter(v => v && +v.value > 0 && +v.at > 0).map(v => ({ at: +v.at, value: r2(v.value) })).slice(-30),
       })),
       cash: pos(st.cash), at: +st.at || 0, broker: String(st.broker || '').slice(0, 30),
       notes: (Array.isArray(st.notes) ? st.notes : []).map(String).slice(0, 8),
@@ -237,6 +239,23 @@
   /* ---------- UI bits ---------- */
   function iconBox(c) { return `<span class="ic" style="background:${c.color}22">${esc(c.icon)}</span>`; }
   function empty(msg, em = '🪹') { return `<div class="empty"><span class="em">${em}</span>${msg}</div>`; }
+  /* حركة الديون اللي دخّلت أو طلّعت فلوس — بتظهر في السجل جنب العمليات */
+  function debtEvents(ym) {
+    const ev = [];
+    for (const d of S.debts) {
+      const lent = d.dir === 'lent';
+      if (d.affects) ev.push({ debt: d.id, date: d.date, at: d.at || 0, amount: lent ? -d.amount : d.amount, title: lent ? `سلّفت ${d.person}` : `استلفت من ${d.person}`, sub: d.purpose || d.note });
+      d.payments.forEach((p, i) => ev.push({ debt: d.id, date: p.date, at: (d.at || 0) + i + 1, amount: lent ? p.amount : -p.amount, title: lent ? `${d.person} رجّعلي` : `سدّدت لـ ${d.person}`, sub: p.note || (lent ? '' : d.purpose ? `عن: ${d.purpose}` : '') }));
+    }
+    return ym ? ev.filter(e => e.date.startsWith(ym)) : ev;
+  }
+  function evRow(e, showDate = false) {
+    const sub = [showDate ? dayLabel(e.date) : '', esc(e.sub)].filter(Boolean).join(' · ');
+    return `<button type="button" class="tx" data-edit-debt="${e.debt}"><span class="ic debt-ic">🤝</span>
+      <span class="tx-main"><b>${esc(e.title)} <span class="tagc debt-tag">دين</span></b>${sub ? `<small>${sub}</small>` : ''}</span>
+      <span class="tx-amt ${e.amount > 0 ? 'in' : 'out'}">${money(e.amount, true)}</span></button>`;
+  }
+  const anyRow = (x, showDate) => x.debt ? evRow(x, showDate) : txRow(x, showDate);
   function txRow(t, showDate = false) {
     const c = catById(t.catId, t.type);
     const sub = [showDate ? dayLabel(t.date) : '', esc(t.note)].filter(Boolean).join(' · ');
@@ -376,9 +395,9 @@
 
     h += trend();
 
-    const latest = [...S.transactions].sort((a, b) => b.date.localeCompare(a.date) || b.at - a.at).slice(0, 5);
+    const latest = [...S.transactions, ...debtEvents()].sort((a, b) => b.date.localeCompare(a.date) || b.at - a.at).slice(0, 6);
     h += `<section class="card"><div class="card-head"><h3>آخر العمليات</h3>${latest.length ? '<button type="button" class="link" data-go="tx">شوف الكل</button>' : ''}</div>
-      ${latest.length ? latest.map(t => txRow(t, true)).join('') : empty('اضغط على + تحت وسجّل أول عملية', '✍️')}</section>`;
+      ${latest.length ? latest.map(t => anyRow(t, true)).join('') : empty('اضغط على + تحت وسجّل أول عملية', '✍️')}</section>`;
 
     $('#view-home').innerHTML = h;
   }
@@ -392,6 +411,10 @@
     if (UI.txCat && UI.txTag) list = list.filter(t => (t.tag || '__none') === UI.txTag);
     const q = UI.q.trim().toLowerCase();
     if (q) list = list.filter(t => t.note.toLowerCase().includes(q) || t.tag.toLowerCase().includes(q) || catById(t.catId, t.type).name.toLowerCase().includes(q) || String(t.amount).includes(q));
+    if (UI.txType === 'all' && !UI.txCat) {
+      const evs = debtEvents(UI.month).filter(e => !q || e.title.toLowerCase().includes(q) || e.sub.toLowerCase().includes(q));
+      list = list.concat(evs);
+    }
     list.sort((a, b) => b.date.localeCompare(a.date) || b.at - a.at);
 
     $$('#tx-filter button').forEach(b => b.classList.toggle('on', b.dataset.v === UI.txType));
@@ -412,7 +435,7 @@
       }
     }
 
-    const filtered = sums(list);
+    const filtered = sums(list.filter(t => !t.debt));
     const isFiltered = UI.txType !== 'all' || UI.txCat || q;
     $('#tx-summary').innerHTML = `<div class="sum-row">
       <div class="stat in"><span>${isFiltered ? 'دخل (النتايج)' : `دخل ${monthName(UI.month)}`}</span><b>${money(isFiltered ? filtered.inc : all.inc)}</b></div>
@@ -425,9 +448,9 @@
     const groups = new Map();
     for (const t of list) { if (!groups.has(t.date)) groups.set(t.date, []); groups.get(t.date).push(t); }
     $('#tx-list').innerHTML = [...groups].map(([date, items]) => {
-      const s = sums(items);
+      const s = sums(items.filter(t => !t.debt));
       const tot = [s.exp ? `<span class="out-c">صرفت ${money(s.exp)}</span>` : '', s.inc ? `دخل ${money(s.inc)}` : ''].filter(Boolean).join(' · ');
-      return `<div class="day"><div class="day-head"><b>${dayLabel(date)}</b><span>${tot}</span></div><div class="card">${items.map(t => txRow(t)).join('')}</div></div>`;
+      return `<div class="day"><div class="day-head"><b>${dayLabel(date)}</b><span>${tot}</span></div><div class="card">${items.map(t => anyRow(t)).join('')}</div></div>`;
     }).join('');
   }
 
@@ -542,7 +565,7 @@
         <p class="muted" id="install-text">أندرويد (Chrome): من القائمة ⋮ اختار «تثبيت التطبيق» أو «إضافة للشاشة الرئيسية».<br>آيفون (Safari): زرار المشاركة ⬆️ ← «إضافة إلى الشاشة الرئيسية».</p>
         <button type="button" class="btn primary block" id="install-btn" hidden style="margin-top:10px">ثبّت التطبيق</button>
       </section>
-      <p class="about">${APP} · v1.4 · شغال من غير نت</p>`;
+      <p class="about">${APP} · v1.5 · شغال من غير نت</p>`;
     $('#install-btn').hidden = !deferredInstall;
   }
 
@@ -667,6 +690,12 @@
     const names = [...new Set(S.debts.map(d => d.person.trim()))];
     $('#people').innerHTML = names.map(n => `<option value="${esc(n)}">`).join('');
   }
+  function paintDebtPurpose() {
+    const b = debtDir === 'borrowed';
+    $('#debt-purpose-label').textContent = b ? 'استلفتها عشان إيه؟ صرفتها فين؟' : 'سلّفته عشان إيه؟ (اختياري)';
+    $('#debt-purpose').placeholder = b ? 'مثلاً: تصليح العربية 12000 وجهاز 5000' : 'مثلاً: مصاريف علاج';
+    $('#debt-spend-wrap').hidden = !(b && $('#debt-affects').checked);
+  }
   function openDebt(id, dir) {
     const d = id ? S.debts.find(x => x.id === id) : null;
     editDebt = d;
@@ -677,9 +706,12 @@
     $('#debt-date').value = d ? d.date : today();
     $('#debt-due').value = d ? d.due : '';
     $('#debt-note').value = d ? d.note : '';
+    $('#debt-purpose').value = d ? d.purpose : '';
+    $('#debt-spend').checked = false;
     $('#debt-affects').checked = d ? d.affects : true;
     $('#debt-del').hidden = !d;
     paintDebtForm();
+    paintDebtPurpose();
     openDlg('#dlg-debt');
     if (!d) setTimeout(() => $('#debt-person').focus(), 80);
   }
@@ -957,7 +989,7 @@
     if (!open.length) L.push('مفيش ديون مفتوحة');
     for (const d of open) {
       const late = d.due && d.due < today() ? ' (متأخر)' : '';
-      L.push(`- ${d.dir === 'lent' ? 'ليه عند' : 'عليه لـ'} ${d.person}: باقي ${nn(remainingOf(d))} من ${nn(d.amount)} — من ${d.date}${d.due ? `، ميعاده ${d.due}${late}` : ''}${d.note ? ` — ${d.note}` : ''}`);
+      L.push(`- ${d.dir === 'lent' ? 'ليه عند' : 'عليه لـ'} ${d.person}: باقي ${nn(remainingOf(d))} من ${nn(d.amount)} — من ${d.date}${d.due ? `، ميعاده ${d.due}${late}` : ''}${d.note ? ` — ${d.note}` : ''}${d.purpose ? ` — السبب: ${d.purpose}` : ''}`);
     }
     const { lent, borrowed } = debtTotals();
     L.push(`الإجمالي: ليه برا ${nn(lent)} — عليه ${nn(borrowed)}`);
@@ -1282,7 +1314,7 @@ ${financeContext()}`;
     required: ['items'],
   };
   const SAME_CURRENCY = /^(|EGP|LE|L\.E|ج\.?م|جنيه|جنية)$/i;
-  let smartItems = [];
+  let smartItems = [], smartDate = null;
 
   function tagsFor(catId) {
     const m = new Map();
@@ -1391,17 +1423,18 @@ ${tagLines ? `\nالتفاصيل اللي اتسجلت قبل كده في كل �
       newIcon: String(it.newCategoryIcon || '🏷️').trim().slice(0, 8) || '🏷️',
       tag: String(it.tag || '').trim().slice(0, 30),
       note: String(it.note || '').trim().slice(0, 120),
-      date: /^\d{4}-\d{2}-\d{2}$/.test(it.date || '') ? it.date : today(),
+      date: /^\d{4}-\d{2}-\d{2}$/.test(it.date || '') && it.date !== today() ? it.date : (smartDate || today()),
       currency: SAME_CURRENCY.test(currency) ? '' : currency,
     };
   }
-  function openSmart() {
-    if (!AI.key) { toast('وصّل المستشار بـ Gemini الأول (مجاني)'); return nav('ai'); }
+  function openSmart(prefill = '', auto = false, date = null) {
+    smartDate = date;
+    if (!AI.key) { toast(prefill ? 'اتسجل ✓ — وصّل Gemini عشان يصنّف المصاريف، أو سجّلها بـ +' : 'وصّل المستشار بـ Gemini الأول (مجاني)'); return nav(prefill ? 'debts' : 'ai'); }
     smartItems = [];
-    $('#smart-text').value = '';
+    $('#smart-text').value = typeof prefill === 'string' ? prefill : '';
     paintSmart();
     openDlg('#dlg-smart');
-    setTimeout(() => $('#smart-text').focus(), 80);
+    if (auto && prefill) runSmart(); else setTimeout(() => $('#smart-text').focus(), 80);
   }
   function paintSmart() {
     const has = smartItems.length > 0;
@@ -1520,7 +1553,12 @@ ${tagLines ? `\nالتفاصيل اللي اتسجلت قبل كده في كل �
     }
     return { value: r2(value), cost: r2(cost), costedValue: r2(costed), grams };
   }
-  const holdValue = h => h.value > 0 ? h.value : (h.qty > 0 && h.price > 0 ? r2(h.qty * h.price) : 0);
+  const baseValue = h => h.value > 0 ? h.value : (h.qty > 0 && h.price > 0 ? r2(h.qty * h.price) : 0);
+  /* الصناديق والكلاودز بتكسب كل يوم: بنقدّر قيمتها النهارده من العائد السنوي */
+  const daysSince = ts => ts ? Math.max(0, (Date.now() - ts) / 86400000) : 0;
+  const isAccruing = h => h.rate > 0 && h.kind !== 'stock' && h.at > 0;
+  const holdValue = h => { const v = baseValue(h); return isAccruing(h) ? r2(v * Math.pow(1 + h.rate / 100, daysSince(h.at) / 365)) : v; };
+  const dailyGain = h => isAccruing(h) ? r2(holdValue(h) * (Math.pow(1 + h.rate / 100, 1 / 365) - 1)) : 0;
   const holdCost = h => h.cost > 0 ? h.cost : (h.qty > 0 && h.avg > 0 ? r2(h.qty * h.avg) : 0);
   function stocksTotals() {
     let value = 0, cost = 0, costed = 0;
@@ -1688,6 +1726,7 @@ ${tagLines ? `\nالتفاصيل اللي اتسجلت قبل كده في كل �
       <div class="st-rows">
         <span><small>في الأسهم والصناديق</small>${money(t.holdings)}</span>
         <span><small>كاش في المحفظة</small>${money(st.cash)}</span>
+        ${st.holdings.some(isAccruing) ? `<span><small>بتكسب في اليوم ≈</small><b class="up">${money(st.holdings.reduce((a, h) => a + dailyGain(h), 0), true)}</b></span>` : ''}
         <span><small>صافي اللي حوّلته</small>${money(t.moved)}</span>
         ${t.moved > 0 ? `<span><small>مكسبك من التحويلات</small><b class="${t.value - t.moved >= 0 ? 'up' : 'down'}">${money(t.value - t.moved, true)}</b></span>` : ''}
       </div>
@@ -1705,11 +1744,16 @@ ${tagLines ? `\nالتفاصيل اللي اتسجلت قبل كده في كل �
       h += `<section class="card"><div class="card-head"><h3>اللي في المحفظة</h3><small>${st.holdings.length}</small></div>
         ${st.holdings.slice().sort((a, b) => holdValue(b) - holdValue(a)).map(x => {
           const v = holdValue(x), c = holdCost(x);
+          const est = isAccruing(x) && daysSince(x.at) >= 1;
+          const last = x.hist.length ? x.hist[x.hist.length - 1] : null;
+          const growth = last ? r2(baseValue(x) - last.value) : 0;
+          const extra = [x.rate ? `عائد ${x.rate}% سنوي` : '', isAccruing(x) ? `≈ ${amtText(dailyGain(x))} في اليوم` : '', est ? `آخر سكرين ${amtText(baseValue(x))} (${dayLabel(dstr(new Date(x.at)))})` : '',
+            last ? `من السكرين اللي قبله ${growth >= 0 ? '+' : ''}${amtText(growth)} في ${Math.max(1, Math.round((x.at - last.at) / 86400000))} يوم` : ''].filter(Boolean).join(' · ');
           const sub = [KIND_LABEL[x.kind] || '', x.qty ? `${nf.format(x.qty)} ${x.kind === 'fund' ? 'وثيقة' : 'سهم'}` : '', x.avg ? `متوسط ${nf.format(x.avg)}` : '', x.price ? `السعر ${nf.format(x.price)}` : ''].filter(Boolean).join(' · ');
           return `<button type="button" class="asset" data-hold="${x.id}">
             <span class="ic stock-ic">${esc((x.symbol || x.name).slice(0, 4))}</span>
-            <span class="tx-main"><b>${esc(x.name)}${x.symbol && x.symbol !== x.name ? ` <span class="tagc" dir="ltr">${esc(x.symbol)}</span>` : ''}</b><small>${sub}</small></span>
-            <span class="asset-amt">${money(v)}${c > 0 ? plBadge(v, c) : (x.changePct ? `<span class="pl ${x.changePct >= 0 ? 'up' : 'down'}">${x.changePct >= 0 ? '▲' : '▼'} ${Math.abs(x.changePct)}%</span>` : '')}</span></button>`;
+            <span class="tx-main"><b>${esc(x.name)}${x.symbol && x.symbol !== x.name ? ` <span class="tagc" dir="ltr">${esc(x.symbol)}</span>` : ''}</b><small>${sub}</small>${extra ? `<small class="accr">${extra}</small>` : ''}</span>
+            <span class="asset-amt">${est ? '<small class="est">≈ النهارده</small>' : ''}${money(v)}${c > 0 ? plBadge(v, c) : (x.changePct ? `<span class="pl ${x.changePct >= 0 ? 'up' : 'down'}">${x.changePct >= 0 ? '▲' : '▼'} ${Math.abs(x.changePct)}%</span>` : '')}</span></button>`;
         }).join('')}
       </section>`;
     } else {
@@ -1735,6 +1779,7 @@ ${tagLines ? `\nالتفاصيل اللي اتسجلت قبل كده في كل �
     $('#hold-avg').value = x && x.avg ? x.avg : '';
     $('#hold-price').value = x && x.price ? x.price : '';
     $('#hold-value').value = x && x.value ? x.value : '';
+    $('#hold-rate').value = x && x.rate ? x.rate : '';
     $('#hold-del').hidden = !x;
     $$('#hold-kind button').forEach(b => b.classList.toggle('on', b.dataset.v === holdKind));
     openDlg('#dlg-hold');
@@ -1747,7 +1792,9 @@ ${tagLines ? `\nالتفاصيل اللي اتسجلت قبل كده في كل �
     let value = num('#hold-value');
     if (qty > 0 && price > 0) value = r2(qty * price);
     if (!(value > 0)) return invalid('#hold-value', 'اكتب القيمة الحالية، أو العدد والسعر');
-    const fields = { kind: holdKind, name, symbol: $('#hold-symbol').value.trim().toUpperCase().slice(0, 12), qty: qty || 0, avg: avg || 0, price: price || 0, value, cost: 0, changePct: editHold ? editHold.changePct : 0 };
+    const fields = { kind: holdKind, name, symbol: $('#hold-symbol').value.trim().toUpperCase().slice(0, 12), qty: qty || 0, avg: avg || 0, price: price || 0, value, cost: 0, changePct: editHold ? editHold.changePct : 0, rate: Math.min(100, num('#hold-rate') || 0), at: Date.now() };
+    if (editHold && baseValue(editHold) && editHold.at && value !== baseValue(editHold)) editHold.hist = [...(editHold.hist || []), { at: editHold.at, value: baseValue(editHold) }].slice(-30);
+    if (!editHold) fields.hist = [];
     if (editHold) Object.assign(editHold, fields);
     else S.stocks.holdings.push({ id: uid(), ...fields });
     S.stocks.at = Date.now();
@@ -1794,6 +1841,7 @@ ${tagLines ? `\nالتفاصيل اللي اتسجلت قبل كده في كل �
             value: { type: 'NUMBER' },
             cost: { type: 'NUMBER' },
             changePct: { type: 'NUMBER' },
+            annualRate: { type: 'NUMBER' },
           },
           required: ['kind', 'name'],
         },
@@ -1811,6 +1859,7 @@ ${tagLines ? `\nالتفاصيل اللي اتسجلت قبل كده في كل �
 - الأرقام زي ما هي بالظبط من غير تقريب، ومتألّفش أي رقم مش ظاهر — سيبه فاضي.
 - لو المبالغ مستخبية بنجوم (*****) حط hidden = true.
 - broker: اسم التطبيق لو باين.
+- annualRate: للصناديق والكلاودز وأي حاجة بتدي عائد يومي، نسبة العائد السنوي % لو ظاهرة (زي 17.82)، غير كده سيبها فاضية.
 - insights: من 3 لـ 6 ملاحظات قصيرة بالعامية المصرية تفيد في فهم وتنظيم فلوسه: توزيع المحفظة، أكبر مكسب أو خسارة، أوامر قيد التنفيذ، كاش متاح، أي حاجة تستاهل ينتبه لها. من غير توصيات شراء أو بيع أكيدة.`;
   let shotImgs = [], shotResult = null;
   function fileToJpeg(file, max = 1600) {
@@ -1872,6 +1921,7 @@ ${tagLines ? `\nالتفاصيل اللي اتسجلت قبل كده في كل �
       kind: ['stock', 'fund', 'cash', 'other'].includes(x.kind) ? x.kind : 'other',
       name: String(x.name || '').trim().slice(0, 40), symbol: String(x.symbol || '').trim().toUpperCase().slice(0, 12),
       qty: n(x.qty), avg: n(x.avg), price: n(x.price), value: n(x.value), cost: n(x.cost), changePct: isFinite(ch) ? Math.round(ch * 100) / 100 : 0,
+      rate: Math.min(100, n(x.annualRate)),
     };
   }
   async function runShots() {
@@ -1903,13 +1953,15 @@ ${tagLines ? `\nالتفاصيل اللي اتسجلت قبل كده في كل �
     for (const x of r.holdings) {
       const ex = st.holdings.find(y => (x.symbol && y.symbol === x.symbol) || y.name === x.name);
       if (ex) {
+        if (x.value && baseValue(ex) && ex.at) ex.hist = [...(ex.hist || []), { at: ex.at, value: baseValue(ex) }].slice(-30);
         ex.kind = x.kind; ex.name = x.name;
-        for (const k of ['symbol', 'qty', 'avg', 'price', 'value', 'cost', 'changePct']) if (x[k]) ex[k] = x[k];
+        for (const k of ['symbol', 'qty', 'avg', 'price', 'value', 'cost', 'changePct', 'rate']) if (x[k]) ex[k] = x[k];
+        ex.at = Date.now();
         if (x.value && !x.price) ex.price = 0;
         keep.add(ex.id);
       } else {
         const id = uid();
-        st.holdings.push({ id, ...x });
+        st.holdings.push({ id, ...x, at: Date.now(), hist: [] });
         keep.add(id);
       }
     }
@@ -1938,7 +1990,7 @@ ${tagLines ? `\nالتفاصيل اللي اتسجلت قبل كده في كل �
     const st = S.stocks, t = stocksTotals();
     L.push(`\n## الأسهم والاستثمار${st.broker ? ` (${st.broker})` : ''}${st.at ? ` — آخر تحديث ${dstr(new Date(st.at))}` : ''}`);
     if (st.holdings.length) {
-      L.push(st.holdings.map(x => `- ${x.name}${x.symbol ? ` (${x.symbol})` : ''} [${KIND_LABEL[x.kind]}]: ${x.qty ? `${x.qty} × ` : ''}${x.price ? `سعر ${x.price}` : ''}${x.avg ? `، متوسط ${x.avg}` : ''} = ${nn(holdValue(x))}${x.changePct ? ` (${x.changePct}%)` : ''}`).join('\n'));
+      L.push(st.holdings.map(x => `- ${x.name}${x.symbol ? ` (${x.symbol})` : ''} [${KIND_LABEL[x.kind]}]: ${x.qty ? `${x.qty} × ` : ''}${x.price ? `سعر ${x.price}` : ''}${x.avg ? `، متوسط ${x.avg}` : ''} = ${nn(holdValue(x))}${x.changePct ? ` (${x.changePct}%)` : ''}${x.rate ? ` — عائد ${x.rate}% سنوي، بيكسب ≈ ${nn(dailyGain(x))} في اليوم` : ''}`).join('\n'));
     } else L.push('مفيش أسهم متسجّلة');
     L.push(`كاش في المحفظة: ${nn(st.cash)} — إجمالي المحفظة: ${nn(t.value)} — صافي التحويلات ليها من رصيده: ${nn(t.moved)}`);
     if (st.notes.length) L.push(`ملاحظات من آخر سكرين: ${st.notes.join('؛ ')}`);
@@ -2079,7 +2131,7 @@ ${tagLines ? `\nالتفاصيل اللي اتسجلت قبل كده في كل �
 
     if (t.closest('#tx-type')) { txType = ds.v; if (!editTx || editTx.type !== txType) txCat = null; else txCat = catById(editTx.catId, txType).id; return paintTxForm(); }
     if (ds.c && t.closest('#tx-cats')) { txCat = ds.c; $$('#tx-cats .cat').forEach(b => b.classList.toggle('on', b.dataset.c === txCat)); paintTagList(); return; }
-    if (t.closest('#debt-dir')) { debtDir = ds.v; return paintDebtForm(); }
+    if (t.closest('#debt-dir')) { debtDir = ds.v; paintDebtForm(); return paintDebtPurpose(); }
     if (t.closest('#tx-filter')) { UI.txType = ds.v; return renderTx(); }
     if (ds.dir && t.closest('#debt-sum')) { UI.debtDir = ds.dir; return renderDebts(); }
 
@@ -2146,6 +2198,7 @@ ${tagLines ? `\nالتفاصيل اللي اتسجلت قبل كده في كل �
     else if (t.id === 'set-budget') { const v = parseAmount(t.value); S.budget = v > 0 ? v : 0; save(); toast(S.budget ? 'الميزانية اتحفظت ✓' : 'الميزانية اتشالت'); }
     else if (t.id === 'set-opening') { const v = t.value.trim() ? parseAmount(t.value) : 0; if (isNaN(v)) return invalid('#set-opening', 'اكتب رقم صحيح'); S.opening = v; S.onboarded = true; save(); toast('اتحفظ ✓'); }
     else if (t.id === 'imp-file') importFile(t);
+    else if (t.id === 'debt-affects') paintDebtPurpose();
     else if (t.id === 'shots-file') { addShotFiles(t.files); t.value = ''; }
     else if (t.id === 'ai-model') { AI.model = t.value; saveAI(); toast('الموديل اتغيّر ✓'); }
     else if (t.classList.contains('scat')) { smartItems[+t.dataset.i].catKey = t.value; }
@@ -2245,8 +2298,11 @@ ${tagLines ? `\nالتفاصيل اللي اتسجلت قبل كده في كل �
       date: $('#debt-date').value || today(),
       due: $('#debt-due').value || '',
       note: $('#debt-note').value.trim().slice(0, 120),
+      purpose: $('#debt-purpose').value.trim().slice(0, 120),
       affects: $('#debt-affects').checked,
     };
+    const spendNow = debtDir === 'borrowed' && fields.affects && $('#debt-spend').checked;
+    if (spendNow && !fields.purpose) return invalid('#debt-purpose', 'اكتب صرفتها على إيه');
     const wasEdit = !!editDebt;
     if (editDebt) Object.assign(editDebt, fields);
     else S.debts.push({ id: uid(), ...fields, payments: [], at: Date.now() });
@@ -2254,6 +2310,7 @@ ${tagLines ? `\nالتفاصيل اللي اتسجلت قبل كده في كل �
     UI.debtDir = debtDir;
     save();
     closeDlg('#dlg-debt');
+    if (spendNow) { render(); return openSmart(/[0-9٠-٩]/.test(fields.purpose) ? fields.purpose : `${fields.purpose} ${amount}`, true, fields.date); }
     if (UI.view !== 'debts') nav('debts'); else render();
     toast(wasEdit ? 'اتعدّل ✓' : 'اتسجل ✓');
   });

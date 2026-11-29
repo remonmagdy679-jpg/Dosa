@@ -239,7 +239,10 @@
       <label class="field"><span>متوسط الشراء</span><input id="hold-avg" inputmode="decimal" placeholder="0"></label>
       <label class="field"><span>السعر دلوقتي</span><input id="hold-price" inputmode="decimal" placeholder="0"></label>
     </div>
-    <label class="field"><span>أو القيمة الحالية كلها</span><input id="hold-value" inputmode="decimal" placeholder="لو مش عارف العدد والسعر"></label>
+    <div class="row2">
+      <label class="field grow"><span>أو القيمة الحالية كلها</span><input id="hold-value" inputmode="decimal" placeholder="لو مش عارف العدد والسعر"></label>
+      <label class="field"><span>العائد السنوي % (للصناديق/كلاودز)</span><input id="hold-rate" inputmode="decimal" placeholder="مثلاً 17.8"></label>
+    </div>
     <div class="sheet-actions">
       <button type="button" class="btn danger-ghost" id="hold-del" hidden>مسح</button>
       <button type="submit" class="btn primary grow">حفظ</button>
@@ -319,6 +322,14 @@
     <label class="field">
       <span>ملاحظة (اختياري)</span>
       <input id="debt-note" maxlength="120" placeholder="مثلاً: سلفة لحد أول الشهر">
+    </label>
+    <label class="field">
+      <span id="debt-purpose-label">استلفتها عشان إيه؟</span>
+      <input id="debt-purpose" maxlength="120" autocomplete="off">
+    </label>
+    <label class="check" id="debt-spend-wrap" hidden>
+      <input type="checkbox" id="debt-spend">
+      <span><b>سجّل اللي صرفته منها كمصروفات ✨</b><small>بعد الحفظ، الذكاء الاصطناعي هيصنّف اللي كتبته في «صرفتها فين» عشان تعرف كل جنيه راح فين.</small></span>
     </label>
     <label class="check">
       <input type="checkbox" id="debt-affects" checked>
