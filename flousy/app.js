@@ -565,7 +565,8 @@
         <p class="muted" id="install-text">أندرويد (Chrome): من القائمة ⋮ اختار «تثبيت التطبيق» أو «إضافة للشاشة الرئيسية».<br>آيفون (Safari): زرار المشاركة ⬆️ ← «إضافة إلى الشاشة الرئيسية».</p>
         <button type="button" class="btn primary block" id="install-btn" hidden style="margin-top:10px">ثبّت التطبيق</button>
       </section>
-      <p class="about">${APP} · v1.5 · شغال من غير نت</p>`;
+      <button type="button" class="btn block" id="app-update" style="margin-top:14px">🔄 حدّث التطبيق لآخر نسخة</button>
+      <p class="about">${APP} · v1.6 · شغال من غير نت</p>`;
     $('#install-btn').hidden = !deferredInstall;
   }
 
@@ -1400,7 +1401,8 @@ ${tagLines ? `\nالتفاصيل اللي اتسجلت قبل كده في كل �
     if (!res.ok) throw await aiFail(res);
     const j = await res.json();
     const text = (j.candidates?.[0]?.content?.parts || []).filter(p => p.text && !p.thought).map(p => p.text).join('');
-    const data = looseJSON(text);
+    let data;
+    try { data = looseJSON(text); } catch (e) { if (!opts.raw) throw e; data = text; }
     return opts.meta ? { data, meta: j.candidates?.[0]?.groundingMetadata } : data;
   }
   function guessCat(type, name) {
@@ -1623,6 +1625,7 @@ ${tagLines ? `\nالتفاصيل اللي اتسجلت قبل كده في كل �
         <input id="gp-k21" inputmode="decimal" placeholder="سعر جرام 21" value="${p.k21 || ''}">
         <button type="button" class="btn primary" id="gp-save">حفظ</button>
       </div>
+      ${UI.goldErr ? `<p class="swarn" style="margin-top:10px">⚠️ ${esc(UI.goldErr)}</p>` : ''}
       ${p.url ? `<a class="gp-src" href="${esc(p.url)}" target="_blank" rel="noopener">المصدر ↗</a>` : ''}
     </section>`;
     if (S.gold.items.length) {
@@ -1640,31 +1643,53 @@ ${tagLines ? `\nالتفاصيل اللي اتسجلت قبل كده في كل �
     $('#gold-body').innerHTML = h;
   }
 
+  /* سعر الدهب: الأول Gemini + بحث جوجل (سعر الصاغة في مصر)، ولو فشل نحسبه من السعر العالمي × سعر الدولار */
+  const numIn = v => parseAmount(String(v ?? '').replace(/[^\d.,٠-٩٫]/g, ''));
+  async function goldFromGemini() {
+    const { data, meta } = await geminiJSON(
+      'إنت بتجيب أسعار الدهب في مصر من النت بدقة. استخدم بحث جوجل، وماتخمّنش أي رقم.',
+      `دوّر على سعر جرام الدهب في مصر النهارده (${today()}) بالجنيه المصري — سعر البيع في محلات الصاغة — لعيار 24 و21 و18.
+رجّع JSON بس من غير أي كلام تاني، والأرقام من غير فواصل، بالشكل ده: {"k24": 0, "k21": 0, "k18": 0, "source": "اسم الموقع"}`,
+      null, { tools: [{ google_search: {} }], meta: true, raw: true });
+    let d = data;
+    if (!d || typeof d !== 'object') {
+      const t = String(data || '');
+      const grab = k => (t.match(new RegExp(`"?${k}"?\\s*[:=]\\s*"?([\\d.,٠-٩]+)`)) || [])[1];
+      d = { k24: grab('k24'), k21: grab('k21'), k18: grab('k18') };
+    }
+    const k21 = numIn(d.k21);
+    if (!(k21 > 100)) throw new AIError('Gemini مالقاش سعر موثوق', 0);
+    const chunk = (meta?.groundingChunks || []).find(c => c.web?.uri);
+    return { k21, k24: numIn(d.k24), k18: numIn(d.k18), source: String(d.source || chunk?.web?.title || 'بحث جوجل').slice(0, 60), url: String(chunk?.web?.uri || '').slice(0, 500) };
+  }
+  async function goldFromSpot() {
+    const [g, fx] = await Promise.all([
+      fetch('https://api.gold-api.com/price/XAU').then(r => { if (!r.ok) throw new Error(); return r.json(); }),
+      fetch('https://open.er-api.com/v6/latest/USD').then(r => { if (!r.ok) throw new Error(); return r.json(); }),
+    ]);
+    const oz = +g.price, egp = +fx.rates?.EGP;
+    if (!(oz > 0 && egp > 0)) throw new Error();
+    const k24 = r2(oz * egp / 31.1035);
+    return { k24, k21: r2(k24 * 21 / 24), k18: r2(k24 * 18 / 24), source: 'السعر العالمي (تقريبي)', url: 'https://gold-api.com' };
+  }
   async function refreshGoldPrice(btn) {
-    if (!AI.key) { toast('وصّل المستشار بـ Gemini الأول عشان يجيب السعر، أو اكتبه بإيدك'); return; }
     btn.disabled = true;
     btn.innerHTML = 'بدوّر على السعر <span class="typing light"><i></i><i></i><i></i></span>';
-    try {
-      const { data, meta } = await geminiJSON(
-        'إنت بتجيب أسعار الدهب في مصر من النت بدقة. استخدم بحث جوجل، وماتخمّنش أي رقم.',
-        `دوّر على سعر جرام الدهب في مصر النهارده (${today()}) بالجنيه المصري — سعر البيع في محلات الصاغة — لعيار 24 و21 و18.
-رجّع JSON بس من غير أي كلام تاني بالشكل ده: {"k24": رقم, "k21": رقم, "k18": رقم, "date": "YYYY-MM-DD", "source": "اسم الموقع"}`,
-        null, { tools: [{ google_search: {} }], meta: true });
-      const k21 = parseAmount(String(data.k21 ?? ''));
-      if (!(k21 > 100)) throw new AIError('مقدرتش ألاقي سعر موثوق دلوقتي. جرّب تاني أو اكتبه بإيدك.', 0);
-      let k24 = parseAmount(String(data.k24 ?? '')), k18 = parseAmount(String(data.k18 ?? ''));
+    UI.goldErr = '';
+    let res = null, why = '';
+    if (AI.key) { try { res = await goldFromGemini(); } catch (e) { why = e.message || ''; } }
+    if (!res) { try { res = await goldFromSpot(); } catch (e) { /* ignore */ } }
+    if (res) {
+      let { k21, k24, k18 } = res;
       if (!(k24 > k21)) k24 = r2(k21 * 24 / 21);
       if (!(k18 > 0 && k18 < k21)) k18 = r2(k21 * 18 / 21);
-      const chunk = (meta?.groundingChunks || []).find(c => c.web?.uri);
-      S.gold.prices = { k24, k21, k18, at: Date.now(), source: String(data.source || chunk?.web?.title || 'بحث جوجل').slice(0, 60), url: String(chunk?.web?.uri || '').slice(0, 500) };
+      S.gold.prices = { k24, k21, k18, at: Date.now(), source: res.source, url: res.url };
       save();
-      render();
       toast(`جرام 21 دلوقتي ${nf.format(k21)} ${S.currency} ✓`);
-    } catch (e) {
-      toast(e.message || 'حصلت مشكلة');
-      btn.disabled = false;
-      btn.textContent = '🔄 حدّث السعر من النت';
+    } else {
+      UI.goldErr = `مقدرتش أجيب السعر دلوقتي${why ? ` (${why})` : ''}. اتأكد من النت وجرّب تاني، أو اكتبه بإيدك.`;
     }
+    render();
   }
   function saveManualGoldPrice() {
     const k21 = parseAmount($('#gp-k21').value);
@@ -2054,6 +2079,18 @@ ${tagLines ? `\nالتفاصيل اللي اتسجلت قبل كده في كل �
       case 'gold-refresh': return refreshGoldPrice(t);
       case 'gold-manual': { const e = $('#gp-edit'); e.hidden = !e.hidden; if (!e.hidden) $('#gp-k21').focus(); return; }
       case 'gp-save': return saveManualGoldPrice();
+      case 'app-update': {
+        t.disabled = true; t.textContent = 'بحدّث...';
+        try {
+          const regs = await navigator.serviceWorker?.getRegistrations?.() || [];
+          await Promise.all(regs.map(r => r.unregister()));
+          const keys = await caches?.keys?.() || [];
+          await Promise.all(keys.map(k => caches.delete(k)));
+        } catch (e) { /* ignore */ }
+        try { sessionStorage.setItem('abuhanan.updated', '1'); } catch (e) { /* ignore */ }
+        location.reload();
+        return;
+      }
       case 'gold-add': return openGold();
       case 'gold-del': {
         if (!editGold || !(await ask(`تمسح «${editGold.name}»؟`))) return;
@@ -2349,6 +2386,7 @@ ${tagLines ? `\nالتفاصيل اللي اتسجلت قبل كده في كل �
     navigator.serviceWorker.addEventListener('controllerchange', () => {
       if (!hadController || reloaded) return;
       reloaded = true;
+      try { sessionStorage.setItem('abuhanan.updated', '1'); } catch (e) { /* ignore */ }
       location.reload();
     });
     window.addEventListener('load', () => {
@@ -2361,4 +2399,5 @@ ${tagLines ? `\nالتفاصيل اللي اتسجلت قبل كده في كل �
   applyHide();
   go(location.hash.slice(1) || 'home');
   if (LOCK) lockNow();
+  try { if (sessionStorage.getItem('abuhanan.updated')) { sessionStorage.removeItem('abuhanan.updated'); setTimeout(() => toast('التطبيق اتحدّث لآخر نسخة ✓'), 400); } } catch (e) { /* ignore */ }
 })();
