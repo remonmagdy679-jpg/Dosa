@@ -578,7 +578,7 @@
         <button type="button" class="btn primary block" id="install-btn" hidden style="margin-top:10px">ثبّت التطبيق</button>
       </section>
       <button type="button" class="btn block" id="app-update" style="margin-top:14px">🔄 حدّث التطبيق لآخر نسخة</button>
-      <p class="about">${APP} · v1.8 · شغال من غير نت</p>`;
+      <p class="about">${APP} · v1.9 · شغال من غير نت</p>`;
     $('#install-btn').hidden = !deferredInstall;
   }
 
@@ -1774,7 +1774,15 @@ ${tagLines ? `\nالتفاصيل اللي اتسجلت قبل كده في كل �
         <button type="button" class="btn primary" id="shots-open">📸 حدّث من سكرين</button>
         <button type="button" class="btn" id="hold-add">+ يدوي</button>
       </div>
+      <button type="button" class="btn block move-btn" id="quick-open">✏️ اكتب الأرصدة بإيدك (من ثاندر)</button>
       <button type="button" class="btn block move-btn" id="move-add">💸 حوّلت / سحبت فلوس من المحفظة</button>
+      <div class="quick-edit" id="quick-edit" ${UI.quickOpen ? '' : 'hidden'}>
+        <p class="hint">اكتب الأرقام زي ما هي في ثاندر دلوقتي واضغط حفظ.</p>
+        <label class="qrow"><span>💵 رصيد المحفظة (الكاش)</span><input class="qv" data-q="cash" inputmode="decimal" value="${st.cash || ''}" placeholder="0"></label>
+        ${st.holdings.map(x => `<label class="qrow"><span>${x.kind === 'fund' ? '☁️' : '📈'} ${esc(x.name)}${isAccruing(x) ? `<small>تقديري دلوقتي ≈ ${amtText(holdValue(x))}</small>` : ''}</span><input class="qv" data-q="${x.id}" inputmode="decimal" value="${baseValue(x) || ''}" placeholder="القيمة"></label>`).join('')}
+        <div class="qrow new"><input id="q-new-name" maxlength="40" placeholder="حاجة جديدة؟ مثلاً: كلاودز طوارئ"><input class="qv" id="q-new-val" inputmode="decimal" placeholder="القيمة"></div>
+        <button type="button" class="btn primary block" id="quick-save">حفظ الأرصدة ✓</button>
+      </div>
     </section>`;
     if (st.notes.length) {
       h += `<section class="card"><div class="card-head"><h3>📌 الذكاء الاصطناعي لاحظ</h3><small>من آخر سكرين</small></div>
@@ -2369,6 +2377,25 @@ ${tagLines ? `\nالتفاصيل اللي اتسجلت قبل كده في كل �
         save(); closeDlg('#dlg-hold'); render(); return toast('اتمسح');
       }
       case 'move-add': return openMove();
+      case 'quick-open': UI.quickOpen = !UI.quickOpen; renderStocks(); if (UI.quickOpen) $('#quick-edit .qv')?.focus(); return;
+      case 'quick-save': {
+        const st = S.stocks, now = Date.now();
+        let changed = 0;
+        for (const inp of $$('#quick-edit .qv[data-q]')) {
+          const raw = inp.value.trim(), v = raw ? parseAmount(raw) : 0;
+          if (raw && !(v >= 0)) return invalid('#quick-edit', 'فيه رقم مش مظبوط');
+          if (inp.dataset.q === 'cash') { if (r2(v) !== st.cash) { st.cash = r2(v); changed++; } continue; }
+          const h = st.holdings.find(x => x.id === inp.dataset.q);
+          if (!h || !raw || r2(v) === baseValue(h)) continue;
+          if (baseValue(h) && h.at) h.hist = [...(h.hist || []), { at: h.at, value: baseValue(h) }].slice(-30);
+          h.value = r2(v); h.price = 0; h.at = now; changed++;
+        }
+        const newName = $('#q-new-name').value.trim(), newVal = parseAmount($('#q-new-val').value);
+        if (newName && newVal > 0) { st.holdings.push({ id: uid(), kind: /كلاود|صندوق|ادخار/.test(newName) ? 'fund' : 'other', name: newName.slice(0, 40), symbol: '', qty: 0, avg: 0, price: 0, value: r2(newVal), cost: 0, changePct: 0, rate: 0, at: now, hist: [] }); changed++; }
+        if (!changed) return toast('مفيش أرقام اتغيّرت');
+        st.at = now; UI.quickOpen = false;
+        save(); render(); return toast('الأرصدة اتحدّثت 📈');
+      }
       case 'shots-save': return saveShots();
       case 'shots-redo': shotResult = null; return paintShots();
       case 'tx-smart': closeDlg('#dlg-tx'); return openSmart();
