@@ -5,9 +5,9 @@
   const KEY = 'flousy.v1';          // مفتاح البيانات (ثابت عشان البيانات القديمة ماتضيعش)
   const LOCK_KEY = 'abuhanan.lock'; // الرقم السري (متشفّر) — منفصل عن النسخة الاحتياطية
   const PIN_LEN = 4;
-  const VIEWS = ['home', 'tx', 'gold', 'stocks', 'debts', 'ai', 'settings'];
+  const VIEWS = ['home', 'tx', 'gold', 'stocks', 'debts', 'ai', 'rewards', 'settings'];
   const WEALTH = ['gold', 'stocks', 'debts'];
-  const TITLES = { home: APP, tx: 'السجل', gold: 'ثروتي', stocks: 'ثروتي', debts: 'ثروتي', ai: 'المستشار ✨', settings: 'الإعدادات' };
+  const TITLES = { home: APP, tx: 'السجل', gold: 'ثروتي', stocks: 'ثروتي', debts: 'ثروتي', ai: 'المستشار ✨', rewards: 'مكافآتي 🏆', settings: 'الإعدادات' };
   const MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
   const DAYS = ['الحد', 'الاتنين', 'التلات', 'الأربع', 'الخميس', 'الجمعة', 'السبت'];
   const EXP_COLORS = ['#0f766e', '#f59e0b', '#e11d48', '#6366f1', '#10b981', '#f97316', '#0ea5e9', '#8b5cf6', '#ec4899', '#84cc16', '#06b6d4', '#a16207', '#64748b'];
@@ -98,6 +98,7 @@
       debts: [],
       gold: { items: [], prices: { k24: 0, k21: 0, k18: 0, at: 0, source: '', url: '' } },
       stocks: { holdings: [], cash: 0, at: 0, broker: '', notes: [], moves: [] },
+      rewards: { init: false, xp: 0, spent: 0, txCount: 0, streak: 0, best: 0, keys: {}, flags: {}, log: [], goals: [] },
     };
   }
 
@@ -135,6 +136,14 @@
         payments: (Array.isArray(x.payments) ? x.payments : []).filter(p => p && +p.amount > 0)
           .map(p => ({ id: String(p.id || uid()), amount: r2(p.amount), date: okDate(p.date) ? p.date : today(), note: String(p.note || '').slice(0, 80) })),
       }));
+    const rw = d.rewards && typeof d.rewards === 'object' ? d.rewards : {};
+    out.rewards = {
+      init: !!rw.init, xp: Math.max(0, Math.round(+rw.xp || 0)), spent: Math.max(0, Math.round(+rw.spent || 0)), txCount: Math.max(0, +rw.txCount || 0),
+      streak: +rw.streak || 0, best: +rw.best || 0,
+      keys: rw.keys && typeof rw.keys === 'object' ? rw.keys : {}, flags: rw.flags && typeof rw.flags === 'object' ? rw.flags : {},
+      log: (Array.isArray(rw.log) ? rw.log : []).filter(e => e && e.label).slice(0, 60),
+      goals: (Array.isArray(rw.goals) ? rw.goals : []).filter(g => g && g.id && g.name && +g.cost > 0).map(g => ({ id: String(g.id), name: String(g.name).slice(0, 40), cost: Math.round(+g.cost), done: !!g.done, at: +g.at || 0, doneAt: +g.doneAt || 0 })),
+    };
     const g = d.gold && typeof d.gold === 'object' ? d.gold : {};
     const gp = g.prices && typeof g.prices === 'object' ? g.prices : {};
     out.gold = {
@@ -170,6 +179,7 @@
     return makeDefaults();
   }
   function save() {
+    try { if (S.rewards?.init) rewardsTick(); } catch (e) { /* ignore */ }
     try { localStorage.setItem(KEY, JSON.stringify(S)); }
     catch (e) { toast('مش قادر أحفظ على الجهاز! خد نسخة احتياطية من الإعدادات'); }
   }
@@ -380,6 +390,8 @@
         <div class="stat net ${diff < 0 ? 'neg' : ''}"><span>${diff < 0 ? 'زيادة عن دخلك' : 'فاضل / وفّرت'}</span><b>${money(Math.abs(diff))}</b></div>
       </div>${budgetBlock(exp)}</section>`;
 
+    h += rewardsHomeCard();
+
     const tips = insights(inc, exp, expItems);
     if (tips.length) h += `<section class="card"><div class="card-head"><h3>ملخص سريع</h3></div><ul class="insights">${tips.map(t => `<li>${t}</li>`).join('')}</ul></section>`;
 
@@ -566,7 +578,7 @@
         <button type="button" class="btn primary block" id="install-btn" hidden style="margin-top:10px">ثبّت التطبيق</button>
       </section>
       <button type="button" class="btn block" id="app-update" style="margin-top:14px">🔄 حدّث التطبيق لآخر نسخة</button>
-      <p class="about">${APP} · v1.6 · شغال من غير نت</p>`;
+      <p class="about">${APP} · v1.8 · شغال من غير نت</p>`;
     $('#install-btn').hidden = !deferredInstall;
   }
 
@@ -587,6 +599,7 @@
     else if (UI.view === 'stocks') renderStocks();
     else if (UI.view === 'debts') { wealthHead(); renderDebts(); }
     else if (UI.view === 'ai') renderAI();
+    else if (UI.view === 'rewards') renderRewards();
     else renderSettings();
   }
 
@@ -1210,6 +1223,7 @@ ${financeContext()}`;
     if (!text || aiBusy) return;
     if (!AI.key) { pendingAsk = text; nav('ai'); return; }
     AI.chat.push({ role: 'user', text, at: Date.now() });
+    markFlag('advisor');
     const msg = { role: 'model', text: '', at: Date.now(), pending: true };
     AI.chat.push(msg);
     aiBusy = true;
@@ -1508,6 +1522,7 @@ ${tagLines ? `\nالتفاصيل اللي اتسجلت قبل كده في كل �
     save();
     closeDlg('#dlg-smart');
     render();
+    markFlag('smart');
     toast(n === 1 ? 'اتسجلت ✓' : `اتسجل ${opsCount(n)} ✓`);
   }
 
@@ -1922,12 +1937,14 @@ ${tagLines ? `\nالتفاصيل اللي اتسجلت قبل كده في كل �
     const r = shotResult;
     if (!r) { $('#shots-out').innerHTML = ''; return; }
     let h = '';
-    if (r.hidden && !r.holdings.some(x => x.value > 0)) h += `<p class="swarn">⚠️ المبالغ مستخبية بنجوم في السكرين. اظهرها في التطبيق (زرار العين) وصوّر تاني.</p>`;
+    if (r.holdings.some(x => !baseValue(x))) h += `<p class="swarn">⚠️ ${r.hidden ? 'المبالغ مستخبية بنجوم (*****) في السكرين. في ثاندر دوس على زرار العين جنب «إجمالي الثروة» وصوّر تاني،' : 'فيه قيم مش ظاهرة في الصور.'} أو اكتب القيمة بإيدك في الخانة اللي تحت كل واحدة.</p>`;
     h += `<div class="field-label">لقيت ده${r.broker ? ' في ' + esc(r.broker) : ''} — راجعه قبل الحفظ</div>`;
     if (r.total > 0 || r.cash > 0) h += `<div class="st-rows">${r.total > 0 ? `<span><small>إجمالي الحساب</small>${money(r.total)}</span>` : ''}${r.cash > 0 ? `<span><small>كاش / قوة شرائية</small>${money(r.cash)}</span>` : ''}</div>`;
     h += r.holdings.map((x, i) => `<div class="sitem in"><div class="srow"><b class="grow">${esc(x.name)}${x.symbol ? ` <span class="tagc" dir="ltr">${esc(x.symbol)}</span>` : ''}</b>
         <span class="muted">${KIND_LABEL[x.kind] || ''}</span><button type="button" class="sdel" data-delhold-r="${i}" aria-label="شيل">×</button></div>
-        <small class="snote">${[x.qty ? `${nf.format(x.qty)} سهم` : '', x.avg ? `متوسط ${nf.format(x.avg)}` : '', x.price ? `السعر ${nf.format(x.price)}` : '', holdValue(x) ? `القيمة ${nf.format(holdValue(x))}` : 'القيمة مش ظاهرة', x.changePct ? `${x.changePct > 0 ? '+' : ''}${x.changePct}%` : ''].filter(Boolean).join(' · ')}</small></div>`).join('');
+        <small class="snote">${[x.qty ? `${nf.format(x.qty)} سهم` : '', x.avg ? `متوسط ${nf.format(x.avg)}` : '', x.price ? `السعر ${nf.format(x.price)}` : '', x.changePct ? `${x.changePct > 0 ? '+' : ''}${x.changePct}%` : ''].filter(Boolean).join(' · ')}</small>
+        <div class="srow"><input class="hval ${baseValue(x) ? '' : 'need'}" data-i="${i}" inputmode="decimal" value="${baseValue(x) || ''}" placeholder="القيمة كام؟" aria-label="القيمة">
+          ${x.kind !== 'stock' ? `<input class="hrate" data-i="${i}" inputmode="decimal" value="${x.rate || ''}" placeholder="العائد السنوي %" aria-label="العائد السنوي">` : ''}</div></div>`).join('');
     if (r.insights.length) h += `<div class="field-label">📌 لاحظت</div><ul class="insights">${r.insights.map(n => `<li>${esc(n)}</li>`).join('')}</ul>`;
     $('#shots-out').innerHTML = h;
   }
@@ -1963,7 +1980,10 @@ ${tagLines ? `\nالتفاصيل اللي اتسجلت قبل كده في كل �
       if (!holdings.length && !insights.length) throw new AIError('مالقيتش بيانات محفظة في الصور دي. جرّب سكرين أوضح لصفحة المحفظة.', 0);
       shotResult = { broker: String(out.broker || '').slice(0, 30), hidden: !!out.hidden, total: num(out.total), cash: num(out.cash), holdings, insights };
     } catch (e) {
-      toast(e.message || 'حصلت مشكلة');
+      $('#shots-out').innerHTML = `<p class="swarn">⚠️ ${esc(e.message || 'حصلت مشكلة')}</p>`;
+      btn.disabled = false;
+      btn.textContent = '✨ حلّل الصور';
+      return;
     } finally {
       btn.disabled = false;
       btn.textContent = '✨ حلّل الصور';
@@ -1973,6 +1993,8 @@ ${tagLines ? `\nالتفاصيل اللي اتسجلت قبل كده في كل �
   function saveShots() {
     const r = shotResult;
     if (!r) return;
+    if (!r.holdings.length && !(r.cash > 0)) return toast('مفيش حاجة تتحفظ');
+    if (r.holdings.some(x => !baseValue(x))) return invalid('#shots-out', 'اكتب قيمة كل واحدة الأول (أو شيلها بـ ×)');
     const st = S.stocks;
     const keep = new Set();
     for (const x of r.holdings) {
@@ -2024,6 +2046,244 @@ ${tagLines ? `\nالتفاصيل اللي اتسجلت قبل كده في كل �
     return L.join('\n');
   }
 
+  /* ---------- 🏆 المكافآت: نقاط + مستويات + أوسمة + تحديات + مكافآت لنفسك ---------- */
+  const LEVELS = ['🌱 مبتدئ', '📒 بيسجّل', '🧮 منظّم', '🧠 فاهم في الفلوس', '💪 مسيطر', '🦅 صقر الفلوس', '💎 محترف', '👑 ملك الميزانية', '🏆 أسطورة', '🌟 أبو حنان الأعظم'];
+  const lvlNeed = L => 50 * (L - 1) * L; // النقط المطلوبة للمستوى L
+  function levelOf(xp) {
+    let L = 1;
+    while (L < LEVELS.length && xp >= lvlNeed(L + 1)) L++;
+    return { L, name: LEVELS[L - 1], from: lvlNeed(L), to: L < LEVELS.length ? lvlNeed(L + 1) : null };
+  }
+  const BADGES = [
+    { id: 'first_tx', icon: '✍️', name: 'أول خطوة', desc: 'سجّلت أول عملية', xp: 20, test: () => S.transactions.length >= 1 },
+    { id: 'tx_50', icon: '📒', name: 'نَفَس طويل', desc: '50 عملية متسجلة', xp: 50, test: () => S.transactions.length >= 50 },
+    { id: 'tx_200', icon: '📚', name: 'أرشيف كامل', desc: '200 عملية متسجلة', xp: 150, test: () => S.transactions.length >= 200 },
+    { id: 'streak_3', icon: '🔥', name: 'ولّعت', desc: '3 أيام ورا بعض بتسجّل', xp: 30, test: () => R().best >= 3 },
+    { id: 'streak_7', icon: '🔥', name: 'أسبوع نار', desc: '7 أيام ورا بعض', xp: 80, test: () => R().best >= 7 },
+    { id: 'streak_30', icon: '☄️', name: 'شهر من غير ما تفوّت', desc: '30 يوم ورا بعض', xp: 300, test: () => R().best >= 30 },
+    { id: 'smart', icon: '✨', name: 'بتكلم الذكاء', desc: 'سجّلت بالكلام لأول مرة', xp: 20, test: () => R().flags.smart },
+    { id: 'tagger', icon: '🏷️', name: 'دقيق', desc: '10 عمليات ليها تفصيل', xp: 40, test: () => S.transactions.filter(t => t.tag).length >= 10 },
+    { id: 'budget', icon: '🎯', name: 'عندك هدف', desc: 'حددت ميزانية للشهر', xp: 20, test: () => S.budget > 0 },
+    { id: 'under_budget', icon: '🛡️', name: 'ملتزم', desc: 'قفلت شهر تحت الميزانية', xp: 0, test: () => Object.keys(R().keys).some(k => k.startsWith('budget_')) },
+    { id: 'saver', icon: '🐷', name: 'حوّاش', desc: 'وفّرت 20% من دخلك في شهر', xp: 0, test: () => Object.keys(R().keys).some(k => k.startsWith('save20_')) },
+    { id: 'debt_free', icon: '🕊️', name: 'خالص', desc: 'سدّدت كل اللي عليك', xp: 80, test: () => S.debts.some(d => d.dir === 'borrowed') && !S.debts.some(d => d.dir === 'borrowed' && remainingOf(d) > 0) },
+    { id: 'collector', icon: '🤲', name: 'حقك رجع', desc: 'حد رجّعلك سلفة كاملة', xp: 40, test: () => S.debts.some(d => d.dir === 'lent' && remainingOf(d) <= 0) },
+    { id: 'gold', icon: '🟡', name: 'دهبك في الحفظ', desc: 'سجّلت دهبك', xp: 30, test: () => S.gold.items.length > 0 },
+    { id: 'investor', icon: '📈', name: 'مستثمر', desc: 'سجّلت محفظتك', xp: 30, test: () => S.stocks.holdings.length > 0 },
+    { id: 'advisor', icon: '🤖', name: 'بتسأل', desc: 'سألت المستشار المالي', xp: 20, test: () => R().flags.advisor },
+    { id: 'backup', icon: '💾', name: 'حريص', desc: 'خدت نسخة احتياطية', xp: 25, test: () => R().flags.backup },
+    { id: 'pin', icon: '🔒', name: 'خزنة', desc: 'قفلت التطبيق برقم سري', xp: 20, test: () => !!LOCK },
+  ];
+  const R = () => S.rewards;
+  let rewardQueue = [], celebrateTimer = 0;
+  function activeDays() {
+    const set = new Set();
+    for (const t of S.transactions) if (t.at > 1e12) set.add(dstr(new Date(t.at)));
+    for (const d of S.debts) if (d.at > 1e12) set.add(dstr(new Date(d.at)));
+    return set;
+  }
+  function streakNow(days = activeDays()) {
+    const d = new Date();
+    if (!days.has(dstr(d))) d.setDate(d.getDate() - 1); // لو لسه ماسجلتش النهارده، السلسلة لسه ماتقطعتش
+    let n = 0;
+    while (days.has(dstr(d))) { n++; d.setDate(d.getDate() - 1); }
+    return n;
+  }
+  function bestStreak(days) {
+    const arr = [...days].sort();
+    let best = 0, run = 0, prev = null;
+    for (const s of arr) {
+      const cur = parseDate(s);
+      run = prev && (cur - prev) / 86400000 === 1 ? run + 1 : 1;
+      best = Math.max(best, run);
+      prev = cur;
+    }
+    return best;
+  }
+  function weekStart(d = new Date()) { const x = new Date(d); x.setDate(x.getDate() - ((x.getDay() + 1) % 7)); return dstr(x); } // الأسبوع بيبدأ السبت
+  function gain(key, xp, label, kind = 'xp') {
+    const r = R();
+    if (key && r.keys[key]) return false;
+    if (key) r.keys[key] = Date.now();
+    if (xp) r.xp += xp;
+    r.log.unshift({ at: Date.now(), xp, label });
+    r.log = r.log.slice(0, 60);
+    rewardQueue.push({ xp, label, kind });
+    return true;
+  }
+  /* بيتنده بعد أي حفظ: بيحسب النقط الجديدة والأوسمة */
+  function rewardsTick() {
+    const r = R();
+    const before = levelOf(r.xp).L;
+    const n = S.transactions.length;
+    if (n > r.txCount) { gain(null, (n - r.txCount) * 5, n - r.txCount === 1 ? 'سجّلت عملية' : `سجّلت ${opsCount(n - r.txCount)}`); r.txCount = n; }
+    const days = activeDays();
+    let newDays = 0;
+    for (const day of days) if (!r.keys['day_' + day]) { r.keys['day_' + day] = Date.now(); newDays++; }
+    if (newDays) { r.xp += newDays * 10; r.log.unshift({ at: Date.now(), xp: newDays * 10, label: newDays === 1 ? 'يوم تسجيل جديد 📅' : `${newDays} أيام تسجيل` }); rewardQueue.push({ xp: newDays * 10, label: 'يوم تسجيل', kind: 'xp' }); }
+    r.streak = streakNow(days);
+    r.best = Math.max(r.best, bestStreak(days), r.streak);
+    // تحدي الأسبوع: سجّل 5 أيام
+    const ws = weekStart();
+    const weekDays = [...days].filter(d => d >= ws).length;
+    if (weekDays >= 5) gain('week5_' + ws, 60, 'خلّصت تحدي الأسبوع 💪', 'challenge');
+    // الشهور اللي خلصت: تحت الميزانية / وفّرت 20%
+    const cur = curYM();
+    const months = new Set(S.transactions.map(t => t.date.slice(0, 7)));
+    for (const ym of months) {
+      if (ym >= cur) continue;
+      const s = sums(monthTx(ym));
+      if (S.budget > 0 && s.exp > 0 && s.exp <= S.budget) gain('budget_' + ym, 100, `قفلت ${monthLabel(ym)} تحت الميزانية 🛡️`, 'challenge');
+      if (s.inc > 0 && (s.inc - s.exp) / s.inc >= 0.2) gain('save20_' + ym, 100, `وفّرت ${pct((s.inc - s.exp) / s.inc)} في ${monthLabel(ym)} 🐷`, 'challenge');
+    }
+    for (const b of BADGES) {
+      if (r.keys['badge_' + b.id]) continue;
+      let ok = false;
+      try { ok = b.test(); } catch (e) { ok = false; }
+      if (ok) { r.keys['badge_' + b.id] = Date.now(); r.xp += b.xp; r.log.unshift({ at: Date.now(), xp: b.xp, label: `وسام ${b.name} ${b.icon}` }); rewardQueue.push({ xp: b.xp, label: `${b.icon} وسام جديد: ${b.name}`, kind: 'badge' }); }
+    }
+    const after = levelOf(r.xp);
+    if (after.L > before) rewardQueue.push({ xp: 0, label: `مستوى جديد! ${after.name}`, kind: 'level' });
+    r.log = r.log.slice(0, 60);
+    if (rewardQueue.length) { clearTimeout(celebrateTimer); celebrateTimer = setTimeout(celebrate, 350); }
+  }
+  function markFlag(name) { if (!R().flags[name]) { R().flags[name] = true; save(); } }
+  function celebrate() {
+    const q = rewardQueue;
+    rewardQueue = [];
+    if (!q.length || UI.firstRun) return;
+    const xp = q.reduce((a, e) => a + e.xp, 0);
+    const big = q.find(e => e.kind === 'level') || q.find(e => e.kind === 'badge') || q.find(e => e.kind === 'challenge');
+    if (big) {
+      confetti();
+      showReward(big.kind === 'level' ? '🎉' : big.kind === 'badge' ? '🏅' : '💪', big.label, xp ? `+${xp} نقطة` : '');
+    } else if (xp) {
+      toast(`+${xp} نقطة ⭐${R().streak > 1 ? ` · 🔥 ${R().streak} أيام` : ''}`);
+    }
+    if (UI.view === 'home' || UI.view === 'rewards') render();
+  }
+  function showReward(icon, title, sub) {
+    let el = $('#reward-pop');
+    if (!el) { el = document.createElement('div'); el.id = 'reward-pop'; el.className = 'reward-pop'; document.body.appendChild(el); }
+    el.innerHTML = `<span class="rp-icon">${icon}</span><b>${esc(title)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}`;
+    el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
+    clearTimeout(el._t);
+    el._t = setTimeout(() => el.classList.remove('show'), 3200);
+  }
+  function confetti() {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const c = document.createElement('canvas');
+    c.className = 'confetti';
+    const W = c.width = innerWidth * devicePixelRatio, H = c.height = innerHeight * devicePixelRatio;
+    document.body.appendChild(c);
+    const ctx = c.getContext('2d');
+    const colors = ['#14b8a6', '#fbbf24', '#f43f5e', '#6366f1', '#22c55e', '#f97316'];
+    const ps = Array.from({ length: 140 }, () => ({
+      x: W / 2 + (Math.random() - .5) * W * .3, y: H * .35, vx: (Math.random() - .5) * 18 * devicePixelRatio, vy: (-Math.random() * 16 - 6) * devicePixelRatio,
+      s: (5 + Math.random() * 6) * devicePixelRatio, r: Math.random() * 6, vr: (Math.random() - .5) * .3, c: colors[(Math.random() * colors.length) | 0],
+    }));
+    const t0 = performance.now();
+    (function frame(t) {
+      const k = (t - t0) / 1800;
+      ctx.clearRect(0, 0, W, H);
+      for (const p of ps) {
+        p.vy += .45 * devicePixelRatio; p.x += p.vx; p.y += p.vy; p.vx *= .99; p.r += p.vr;
+        ctx.save(); ctx.globalAlpha = Math.max(0, 1 - k); ctx.translate(p.x, p.y); ctx.rotate(p.r);
+        ctx.fillStyle = p.c; ctx.fillRect(-p.s / 2, -p.s / 4, p.s, p.s / 2); ctx.restore();
+      }
+      if (k < 1) requestAnimationFrame(frame); else c.remove();
+    })(t0);
+  }
+
+  function rewardsHomeCard() {
+    const r = R(), lv = levelOf(r.xp);
+    const prog = lv.to ? (r.xp - lv.from) / (lv.to - lv.from) : 1;
+    const today = activeDays().has(today_());
+    return `<button type="button" class="card rw-home" data-view="rewards">
+      <div class="rw-top"><span class="rw-lvl">${lv.name}</span><span class="rw-streak ${r.streak ? 'on' : ''}">🔥 ${r.streak} ${r.streak === 1 ? 'يوم' : 'أيام'}</span></div>
+      <div class="bar rw-bar"><i style="width:${Math.min(100, prog * 100)}%"></i></div>
+      <div class="rw-sub"><span>⭐ ${nf.format(r.xp)} نقطة${lv.to ? ` — فاضل ${nf.format(lv.to - r.xp)} للمستوى الجاي` : ''}</span><span>${today ? 'سجّلت النهارده ✓' : 'سجّل حاجة النهارده عشان السلسلة 🔥'}</span></div>
+    </button>`;
+  }
+  const today_ = () => today();
+  function renderRewards() {
+    const r = R(), lv = levelOf(r.xp);
+    const prog = lv.to ? (r.xp - lv.from) / (lv.to - lv.from) : 1;
+    const days = activeDays();
+    const ws = weekStart();
+    const weekDays = [...days].filter(d => d >= ws).length;
+    const avail = r.xp - r.spent;
+    const ym = curYM(), s = sums(monthTx(ym));
+    const earned = BADGES.filter(b => r.keys['badge_' + b.id]).length;
+    let h = `<section class="card rw-hero">
+      <div class="rw-big">${lv.name.split(' ')[0]}</div>
+      <h3>${lv.name.split(' ').slice(1).join(' ')} — مستوى ${lv.L}</h3>
+      <div class="bar rw-bar"><i style="width:${Math.min(100, prog * 100)}%"></i></div>
+      <p class="muted">⭐ ${nf.format(r.xp)} نقطة${lv.to ? ` · فاضل ${nf.format(lv.to - r.xp)} لـ ${LEVELS[lv.L]}` : ' · وصلت لأعلى مستوى!'}</p>
+      <div class="rw-stats"><span><b>🔥 ${r.streak}</b><small>أيام ورا بعض</small></span><span><b>🏅 ${earned}/${BADGES.length}</b><small>وسام</small></span><span><b>🎁 ${nf.format(avail)}</b><small>نقطة تصرفها</small></span></div>
+    </section>`;
+    // تحديات
+    const chal = [
+      { icon: '📅', name: 'سجّل 5 أيام الأسبوع ده', xp: 60, done: !!r.keys['week5_' + ws], p: Math.min(1, weekDays / 5), txt: `${weekDays}/5 أيام` },
+      S.budget > 0
+        ? { icon: '🛡️', name: `خليك تحت ميزانية ${monthName(ym)}`, xp: 100, done: false, p: Math.min(1, s.exp / S.budget), txt: s.exp <= S.budget ? `صرفت ${amtText(s.exp)} من ${amtText(S.budget)} — كمّل كده` : 'عدّيت الميزانية الشهر ده 😕', bad: s.exp > S.budget }
+        : { icon: '🎯', name: 'حدد ميزانية للشهر', xp: 20, done: false, p: 0, txt: 'من الإعدادات ⚙️', go: 'settings' },
+      { icon: '🐷', name: `وفّر 20% من دخل ${monthName(ym)}`, xp: 100, done: false, p: s.inc > 0 ? Math.max(0, Math.min(1, ((s.inc - s.exp) / s.inc) / 0.2)) : 0, txt: s.inc > 0 ? `موفّر ${pct(Math.max(0, (s.inc - s.exp) / s.inc))} لحد دلوقتي` : 'سجّل دخلك الأول' },
+    ];
+    h += `<section class="card"><div class="card-head"><h3>💪 التحديات</h3><small>النقط بتنزل لما تخلص</small></div>
+      ${chal.map(c => `<div class="chal ${c.done ? 'done' : ''} ${c.bad ? 'bad' : ''}"${c.go ? ` data-view="${c.go}" role="button"` : ''}>
+        <span class="chal-ic">${c.done ? '✅' : c.icon}</span>
+        <div class="grow"><div class="chal-top"><b>${esc(c.name)}</b><span class="chal-xp">+${c.xp}</span></div>
+        <div class="bar"><i style="width:${(c.done ? 1 : c.p) * 100}%"></i></div><small>${c.done ? 'خلّصته 🎉' : esc(c.txt)}</small></div></div>`).join('')}
+    </section>`;
+    // مكافآت لنفسك
+    const goals = r.goals.filter(g => !g.done), doneGoals = r.goals.filter(g => g.done);
+    h += `<section class="card"><div class="card-head"><h3>🎁 كافئ نفسك</h3><small>اصرف نقطك على حاجة بتحبها</small></div>
+      ${goals.length ? goals.map(g => {
+        const ok = avail >= g.cost;
+        return `<div class="goal ${ok ? 'ready' : ''}"><div class="grow"><b>${esc(g.name)}</b>
+          <div class="bar"><i style="width:${Math.min(100, (avail / g.cost) * 100)}%"></i></div>
+          <small>${ok ? 'تستاهلها! 🎉' : `فاضل ${nf.format(g.cost - avail)} نقطة`}</small></div>
+          <div class="goal-act">${ok ? `<button type="button" class="btn primary" data-redeem="${g.id}">خدها 🎁</button>` : `<span class="goal-cost">${nf.format(g.cost)} ⭐</span>`}
+          <button type="button" class="sdel" data-delgoal="${g.id}" aria-label="شيل">×</button></div></div>`;
+      }).join('') : `<p class="muted">حط حاجة نفسك فيها، ولما تجمع نقطها تكافئ نفسك بيها بضمير مرتاح 😎</p>`}
+      <div class="goal-add">
+        <input id="goal-name" maxlength="40" placeholder="مثلاً: عشا برا 🍕">
+        <input id="goal-cost" inputmode="numeric" placeholder="نقط" maxlength="6">
+        <button type="button" class="btn primary" id="goal-save">ضيف</button>
+      </div>
+      <div class="chips grid goal-ideas">${[['☕ قهوة حلوة', 100], ['🍕 عشا برا', 300], ['🎬 خروجة', 500], ['🎁 حاجة نفسي فيها', 1000]].map(([n, c]) => `<button type="button" class="chip" data-goalidea="${n}|${c}">${n} · ${c}</button>`).join('')}</div>
+      ${doneGoals.length ? `<p class="hint" style="margin-top:8px">خدت قبل كده: ${doneGoals.slice(-5).map(g => esc(g.name)).join('، ')}</p>` : ''}
+    </section>`;
+    // الأوسمة
+    h += `<section class="card"><div class="card-head"><h3>🏅 الأوسمة</h3><small>${earned} من ${BADGES.length}</small></div>
+      <div class="badges">${BADGES.map(b => { const on = !!r.keys['badge_' + b.id]; return `<div class="badge ${on ? 'on' : ''}"><span>${on ? b.icon : '🔒'}</span><b>${esc(b.name)}</b><small>${esc(b.desc)}</small></div>`; }).join('')}</div></section>`;
+    // إزاي تكسب نقط
+    h += `<section class="card"><div class="card-head"><h3>⭐ إزاي تكسب نقط</h3></div><ul class="insights">
+      <li>✍️ كل عملية تسجّلها: <b>+5</b></li><li>📅 كل يوم تسجّل فيه: <b>+10</b> — ولو ورا بعض السلسلة 🔥 بتكبر</li>
+      <li>💪 تحدي الأسبوع: <b>+60</b> · الشهر تحت الميزانية: <b>+100</b> · توفير 20%: <b>+100</b></li><li>🏅 كل وسام جديد: نقط زيادة</li></ul></section>`;
+    if (r.log.length) {
+      h += `<details class="card moves"><summary>📜 آخر النقط اللي كسبتها</summary><ul>${r.log.slice(0, 25).map(e => `<li><span>${dayLabel(dstr(new Date(e.at)))} · ${esc(e.label)}</span><b class="${e.xp < 0 ? 'down' : 'up'}">${e.xp > 0 ? '+' : ''}${e.xp}</b></li>`).join('')}</ul></details>`;
+    }
+    $('#view-rewards').innerHTML = h;
+  }
+  function addGoal(name, cost) {
+    name = String(name || '').trim().slice(0, 40);
+    cost = Math.round(parseAmount(String(cost)));
+    if (!name) return invalid('#goal-name', 'اكتب المكافأة');
+    if (!(cost > 0)) return invalid('#goal-cost', 'كام نقطة؟');
+    R().goals.push({ id: uid(), name, cost, done: false, at: Date.now() });
+    save(); render(); toast('المكافأة اتضافت 🎁 يلا جمّع نقطها');
+  }
+  async function redeemGoal(id) {
+    const r = R(), g = r.goals.find(x => x.id === id);
+    if (!g || r.xp - r.spent < g.cost) return;
+    if (!(await ask(`تصرف ${nf.format(g.cost)} نقطة على «${g.name}»؟`, 'أيوه، أستاهلها 🎉', false))) return;
+    r.spent += g.cost; g.done = true; g.doneAt = Date.now();
+    r.log.unshift({ at: Date.now(), xp: -g.cost, label: `صرفت على ${g.name} 🎁` });
+    save(); render(); confetti(); showReward('🎁', `استمتع بـ ${g.name}!`, 'إنت تستاهل — كمّل كده 💪');
+  }
+
   /* ---------- events ---------- */
   document.addEventListener('click', async e => {
     const t = e.target.closest('button, a');
@@ -2033,6 +2293,9 @@ ${tagLines ? `\nالتفاصيل اللي اتسجلت قبل كده في كل �
     if (ds.k) return padKey(ds.k);
     if (ds.aiAsk) return startAsk(ds.aiAsk);
     if (ds.quick) { const q = QUICK.find(x => x.id === ds.quick); return q && askAI(q.prompt); }
+    if (ds.redeem) return redeemGoal(ds.redeem);
+    if (ds.delgoal) { if (!(await ask('تشيل المكافأة دي؟'))) return; R().goals = R().goals.filter(g => g.id !== ds.delgoal); save(); return render(); }
+    if (ds.goalidea) { const [n, c] = ds.goalidea.split('|'); $('#goal-name').value = n; $('#goal-cost').value = c; return; }
     if (ds.gold) return openGold(ds.gold);
     if (ds.hold) return openHold(ds.hold);
     if (ds.delshot) { shotImgs.splice(+ds.delshot, 1); shotResult = null; return paintShots(); }
@@ -2079,6 +2342,7 @@ ${tagLines ? `\nالتفاصيل اللي اتسجلت قبل كده في كل �
       case 'gold-refresh': return refreshGoldPrice(t);
       case 'gold-manual': { const e = $('#gp-edit'); e.hidden = !e.hidden; if (!e.hidden) $('#gp-k21').focus(); return; }
       case 'gp-save': return saveManualGoldPrice();
+      case 'goal-save': return addGoal($('#goal-name').value, $('#goal-cost').value);
       case 'app-update': {
         t.disabled = true; t.textContent = 'بحدّث...';
         try {
@@ -2130,6 +2394,7 @@ ${tagLines ? `\nالتفاصيل اللي اتسجلت قبل كده في كل �
         save(); closeDlg('#dlg-debt'); render(); return toast('اتمسح');
       }
       case 'exp-json':
+        markFlag('backup');
         download(`abu-hanan-backup-${today()}.json`, JSON.stringify(S, null, 1), 'application/json');
         return toast('النسخة اتحفظت ✓ ابعتها لنفسك على الواتساب أو الإيميل');
       case 'imp-json': return $('#imp-file').click();
@@ -2301,6 +2566,13 @@ ${tagLines ? `\nالتفاصيل اللي اتسجلت قبل كده في كل �
   $('#form-hold').addEventListener('submit', e => { e.preventDefault(); submitHold(); });
   $('#form-move').addEventListener('submit', e => { e.preventDefault(); submitMove(); });
   $('#form-shots').addEventListener('submit', e => { e.preventDefault(); runShots(); });
+  $('#shots-out').addEventListener('input', e => {
+    const t = e.target, x = shotResult?.holdings[+t.dataset.i];
+    if (!x) return;
+    const v = parseAmount(t.value);
+    if (t.classList.contains('hval')) { x.value = v > 0 ? v : 0; x.qty = x.qty && x.price ? x.qty : x.qty; if (v > 0) { x.price = 0; t.classList.remove('need'); } }
+    else if (t.classList.contains('hrate')) x.rate = v > 0 ? Math.min(100, v) : 0;
+  });
   $('#gold-grams').addEventListener('input', paintGoldForm);
   $('#dlg-smart').addEventListener('close', () => { if (rec) rec.stop(); });
   if (!SpeechRec) $('#smart-mic').hidden = true;
@@ -2398,6 +2670,21 @@ ${tagLines ? `\nالتفاصيل اللي اتسجلت قبل كده في كل �
   applyTheme();
   applyHide();
   go(location.hash.slice(1) || 'home');
+  if (!S.rewards.init) {
+    // أول مرة: بنحسب نقط كل اللي اتسجل قبل كده كهدية ترحيب
+    // الشهور القديمة أوي ماتتحسبش عشان المستويات تفضل ليها طعم
+    for (const t of S.transactions) { const ym = t.date.slice(0, 7); if (ym < shiftMonth(curYM(), -2)) { S.rewards.keys['budget_' + ym] = S.rewards.keys['budget_' + ym] || 1; S.rewards.keys['save20_' + ym] = S.rewards.keys['save20_' + ym] || 1; } }
+    rewardsTick();
+    const gained = rewardQueue.reduce((a, e) => a + e.xp, 0);
+    rewardQueue = [];
+    S.rewards.init = true;
+    try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* ignore */ }
+    if (gained > 0) setTimeout(() => { confetti(); showReward('🏆', `أهلاً في المكافآت! خدت ${nf.format(gained)} نقطة`, `على اللي سجّلته قبل كده — إنت دلوقتي ${levelOf(S.rewards.xp).name}`); }, 900);
+    render();
+  } else {
+    rewardsTick();
+    try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* ignore */ }
+  }
   if (LOCK) lockNow();
   try { if (sessionStorage.getItem('abuhanan.updated')) { sessionStorage.removeItem('abuhanan.updated'); setTimeout(() => toast('التطبيق اتحدّث لآخر نسخة ✓'), 400); } } catch (e) { /* ignore */ }
 })();
