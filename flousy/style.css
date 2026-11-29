@@ -1075,3 +1075,10 @@ body.on-ai .toast { bottom: calc(var(--tab-h) + 80px + env(safe-area-inset-botto
 .reward-pop b { font-size: 17px; }
 .reward-pop small { color: #d97706; font-weight: 700; font-size: 14px; }
 .confetti { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 89; }
+
+.quick-edit { margin-top: 12px; display: grid; gap: 8px; background: var(--card-2); border-radius: 14px; padding: 12px; }
+.qrow { display: flex; align-items: center; gap: 10px; }
+.qrow > span { flex: 1; font-size: 14px; font-weight: 600; display: flex; flex-direction: column; }
+.qrow > span small { font-weight: 400; color: var(--muted); font-size: 11.5px; }
+.qrow .qv { width: 130px !important; flex: none; text-align: center; font-family: 'Alexandria', sans-serif; font-weight: 700; direction: ltr; background: var(--card); }
+.qrow.new input:first-child { flex: 1; background: var(--card); }
