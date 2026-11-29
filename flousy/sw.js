@@ -1,5 +1,5 @@
 /* أبو حنان — service worker: يخلّي التطبيق يشتغل من غير نت */
-const CACHE = 'abuhanan-v8';
+const CACHE = 'abuhanan-v9';
 const ASSETS = [
   './',
   './index.html',

@@ -566,7 +566,7 @@
         <button type="button" class="btn primary block" id="install-btn" hidden style="margin-top:10px">ثبّت التطبيق</button>
       </section>
       <button type="button" class="btn block" id="app-update" style="margin-top:14px">🔄 حدّث التطبيق لآخر نسخة</button>
-      <p class="about">${APP} · v1.6 · شغال من غير نت</p>`;
+      <p class="about">${APP} · v1.7 · شغال من غير نت</p>`;
     $('#install-btn').hidden = !deferredInstall;
   }
 
@@ -1922,12 +1922,14 @@ ${tagLines ? `\nالتفاصيل اللي اتسجلت قبل كده في كل �
     const r = shotResult;
     if (!r) { $('#shots-out').innerHTML = ''; return; }
     let h = '';
-    if (r.hidden && !r.holdings.some(x => x.value > 0)) h += `<p class="swarn">⚠️ المبالغ مستخبية بنجوم في السكرين. اظهرها في التطبيق (زرار العين) وصوّر تاني.</p>`;
+    if (r.holdings.some(x => !baseValue(x))) h += `<p class="swarn">⚠️ ${r.hidden ? 'المبالغ مستخبية بنجوم (*****) في السكرين. في ثاندر دوس على زرار العين جنب «إجمالي الثروة» وصوّر تاني،' : 'فيه قيم مش ظاهرة في الصور.'} أو اكتب القيمة بإيدك في الخانة اللي تحت كل واحدة.</p>`;
     h += `<div class="field-label">لقيت ده${r.broker ? ' في ' + esc(r.broker) : ''} — راجعه قبل الحفظ</div>`;
     if (r.total > 0 || r.cash > 0) h += `<div class="st-rows">${r.total > 0 ? `<span><small>إجمالي الحساب</small>${money(r.total)}</span>` : ''}${r.cash > 0 ? `<span><small>كاش / قوة شرائية</small>${money(r.cash)}</span>` : ''}</div>`;
     h += r.holdings.map((x, i) => `<div class="sitem in"><div class="srow"><b class="grow">${esc(x.name)}${x.symbol ? ` <span class="tagc" dir="ltr">${esc(x.symbol)}</span>` : ''}</b>
         <span class="muted">${KIND_LABEL[x.kind] || ''}</span><button type="button" class="sdel" data-delhold-r="${i}" aria-label="شيل">×</button></div>
-        <small class="snote">${[x.qty ? `${nf.format(x.qty)} سهم` : '', x.avg ? `متوسط ${nf.format(x.avg)}` : '', x.price ? `السعر ${nf.format(x.price)}` : '', holdValue(x) ? `القيمة ${nf.format(holdValue(x))}` : 'القيمة مش ظاهرة', x.changePct ? `${x.changePct > 0 ? '+' : ''}${x.changePct}%` : ''].filter(Boolean).join(' · ')}</small></div>`).join('');
+        <small class="snote">${[x.qty ? `${nf.format(x.qty)} سهم` : '', x.avg ? `متوسط ${nf.format(x.avg)}` : '', x.price ? `السعر ${nf.format(x.price)}` : '', x.changePct ? `${x.changePct > 0 ? '+' : ''}${x.changePct}%` : ''].filter(Boolean).join(' · ')}</small>
+        <div class="srow"><input class="hval ${baseValue(x) ? '' : 'need'}" data-i="${i}" inputmode="decimal" value="${baseValue(x) || ''}" placeholder="القيمة كام؟" aria-label="القيمة">
+          ${x.kind !== 'stock' ? `<input class="hrate" data-i="${i}" inputmode="decimal" value="${x.rate || ''}" placeholder="العائد السنوي %" aria-label="العائد السنوي">` : ''}</div></div>`).join('');
     if (r.insights.length) h += `<div class="field-label">📌 لاحظت</div><ul class="insights">${r.insights.map(n => `<li>${esc(n)}</li>`).join('')}</ul>`;
     $('#shots-out').innerHTML = h;
   }
@@ -1963,7 +1965,10 @@ ${tagLines ? `\nالتفاصيل اللي اتسجلت قبل كده في كل �
       if (!holdings.length && !insights.length) throw new AIError('مالقيتش بيانات محفظة في الصور دي. جرّب سكرين أوضح لصفحة المحفظة.', 0);
       shotResult = { broker: String(out.broker || '').slice(0, 30), hidden: !!out.hidden, total: num(out.total), cash: num(out.cash), holdings, insights };
     } catch (e) {
-      toast(e.message || 'حصلت مشكلة');
+      $('#shots-out').innerHTML = `<p class="swarn">⚠️ ${esc(e.message || 'حصلت مشكلة')}</p>`;
+      btn.disabled = false;
+      btn.textContent = '✨ حلّل الصور';
+      return;
     } finally {
       btn.disabled = false;
       btn.textContent = '✨ حلّل الصور';
@@ -1973,6 +1978,8 @@ ${tagLines ? `\nالتفاصيل اللي اتسجلت قبل كده في كل �
   function saveShots() {
     const r = shotResult;
     if (!r) return;
+    if (!r.holdings.length && !(r.cash > 0)) return toast('مفيش حاجة تتحفظ');
+    if (r.holdings.some(x => !baseValue(x))) return invalid('#shots-out', 'اكتب قيمة كل واحدة الأول (أو شيلها بـ ×)');
     const st = S.stocks;
     const keep = new Set();
     for (const x of r.holdings) {
@@ -2301,6 +2308,13 @@ ${tagLines ? `\nالتفاصيل اللي اتسجلت قبل كده في كل �
   $('#form-hold').addEventListener('submit', e => { e.preventDefault(); submitHold(); });
   $('#form-move').addEventListener('submit', e => { e.preventDefault(); submitMove(); });
   $('#form-shots').addEventListener('submit', e => { e.preventDefault(); runShots(); });
+  $('#shots-out').addEventListener('input', e => {
+    const t = e.target, x = shotResult?.holdings[+t.dataset.i];
+    if (!x) return;
+    const v = parseAmount(t.value);
+    if (t.classList.contains('hval')) { x.value = v > 0 ? v : 0; x.qty = x.qty && x.price ? x.qty : x.qty; if (v > 0) { x.price = 0; t.classList.remove('need'); } }
+    else if (t.classList.contains('hrate')) x.rate = v > 0 ? Math.min(100, v) : 0;
+  });
   $('#gold-grams').addEventListener('input', paintGoldForm);
   $('#dlg-smart').addEventListener('close', () => { if (rec) rec.stop(); });
   if (!SpeechRec) $('#smart-mic').hidden = true;

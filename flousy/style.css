@@ -1004,3 +1004,7 @@ body.on-ai .toast { bottom: calc(var(--tab-h) + 80px + env(safe-area-inset-botto
 .tagc.debt-tag { color: var(--owed); background: var(--owed-soft); }
 .accr { color: var(--in) !important; font-size: 12px !important; white-space: normal !important; }
 .est { font-size: 11px; color: var(--muted); }
+.hval, .hrate { background: var(--card); padding: 8px 10px; }
+.hval { flex: 1; font-family: 'Alexandria', sans-serif; font-weight: 700; direction: ltr; text-align: center; }
+.hrate { width: 130px !important; flex: none; text-align: center; }
+.hval.need { border-color: var(--owed); background: var(--owed-soft); }
