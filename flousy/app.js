@@ -188,7 +188,7 @@
   const EYE = '<svg viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
   const EYE_OFF = '<svg viewBox="0 0 24 24"><path d="M9.9 5.2A9.8 9.8 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-2.6 3.5M6.6 6.6A17 17 0 0 0 2 12s3.6 7 10 7a9.7 9.7 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/><path d="M3 3l18 18"/></svg>';
   const applyHide = () => document.body.classList.toggle('masked', !!S.hide);
-  const UI = { view: 'home', month: curYM(), txType: 'all', txCat: null, txTag: null, wealthTab: 'gold', q: '', debtDir: 'lent', showClosed: false, setCatType: 'expense', editCat: null, newIcon: '🏷️' };
+  const UI = { view: 'home', month: curYM(), txType: 'all', txCat: null, txTag: null, wealthTab: 'gold', period: (() => { try { return localStorage.getItem('abuhanan.period') === 'all' ? 'all' : 'month'; } catch (e) { return 'month'; } })(), q: '', debtDir: 'lent', showClosed: false, setCatType: 'expense', editCat: null, newIcon: '🏷️' };
 
   /* ---------- calculations ---------- */
   const OTHER_FALLBACK = { id: '', name: 'تانية', icon: '📦', color: '#64748b' };
@@ -305,7 +305,54 @@
       <div class="bar"><i style="width:${Math.min(100, r * 100)}%"></i></div><small>${msg}</small></div>`;
   }
 
+  /* الفترة: الشهر المختار أو من أول ما بدأت */
+  const isAll = () => UI.period === 'all';
+  const periodTx = () => isAll() ? S.transactions : monthTx(UI.month);
+  const periodName = () => isAll() ? 'من أول ما بدأت' : monthName(UI.month);
+  function firstMonth() {
+    let m = curYM();
+    for (const t of S.transactions) if (t.date.slice(0, 7) < m) m = t.date.slice(0, 7);
+    return m;
+  }
+  function allMonths() {
+    const out = [];
+    for (let m = firstMonth(), cur = curYM(); m <= cur; m = shiftMonth(m, 1)) out.push(m);
+    return out;
+  }
+  function periodSeg() {
+    return `<div class="seg period-seg">${[['month', '📅 شهر بشهر'], ['all', '♾️ من أول ما بدأت']].map(([v, l]) => `<button type="button" data-period="${v}" class="${UI.period === v ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+  }
+  function allInsights(inc, exp, expItems) {
+    const out = [];
+    const months = allMonths().filter(m => monthTx(m).length);
+    const n = Math.max(1, months.length);
+    const first = S.transactions.reduce((a, t) => (!a || t.date < a ? t.date : a), '');
+    if (first) out.push(`🗓️ بتسجّل من <b>${fmtDay(first)}</b> — ${n === 1 ? 'شهر واحد' : n === 2 ? 'شهرين' : `${n} ${n <= 10 ? 'شهور' : 'شهر'}`} فيهم بيانات`);
+    if (inc > 0) {
+      const r = (inc - exp) / inc;
+      out.push(r >= 0 ? `🌱 من ساعة ما بدأت وفّرت <b>${money(inc - exp)}</b> = ${pct(r)} من دخلك` : `⚠️ من ساعة ما بدأت صرفت أكتر من دخلك بـ <b>${money(exp - inc)}</b>`);
+    }
+    if (months.length > 1) out.push(`📊 في المتوسط كل شهر: دخل <b>${money(inc / n)}</b> ومصاريف <b>${money(exp / n)}</b>`);
+    if (expItems.length && exp > 0) out.push(`${esc(expItems[0].cat.icon)} أكتر حاجة صرفت عليها من الأول: <b>${esc(expItems[0].cat.name)}</b> — ${money(expItems[0].total)} (${pct(expItems[0].total / exp)})`);
+    if (months.length > 1) {
+      const data = months.map(m => ({ m, ...sums(monthTx(m)) }));
+      const top = data.slice().sort((a, b) => b.exp - a.exp)[0];
+      const best = data.filter(d => d.inc > 0).sort((a, b) => (b.inc - b.exp) / b.inc - (a.inc - a.exp) / a.inc)[0];
+      if (top && top.exp > 0) out.push(`📈 أكتر شهر صرفت فيه: <b>${monthLabel(top.m)}</b> — ${money(top.exp)}`);
+      if (best) out.push(`🏆 أحسن شهر وفّرت فيه: <b>${monthLabel(best.m)}</b> — ${pct(Math.max(0, (best.inc - best.exp) / best.inc))}`);
+    }
+    return out;
+  }
+  function monthsTable() {
+    const data = allMonths().map(m => ({ m, ...sums(monthTx(m)) })).filter(d => d.inc || d.exp).reverse();
+    if (!data.length) return '';
+    return `<section class="card"><div class="card-head"><h3>📋 كل شهر لوحده</h3><small>دوس على أي شهر تفتحه</small></div>
+      <div class="mtable"><div class="mrow head"><span>الشهر</span><span>دخل</span><span>مصاريف</span><span>الفرق</span></div>
+      ${data.map(d => `<button type="button" class="mrow" data-month="${d.m}"><span>${monthLabel(d.m)}</span><span class="up">${money(d.inc)}</span><span class="down">${money(d.exp)}</span><span class="${d.inc - d.exp >= 0 ? 'up' : 'down'}">${money(d.inc - d.exp, true)}</span></button>`).join('')}</div></section>`;
+  }
+
   function insights(inc, exp, expItems) {
+    if (isAll()) return allInsights(inc, exp, expItems);
     const out = [];
     if (expItems.length && exp > 0) {
       const t = expItems[0];
@@ -328,28 +375,29 @@
   }
 
   function trend() {
-    const months = [];
-    for (let i = 5; i >= 0; i--) months.push(shiftMonth(UI.month, -i));
+    let months = [];
+    if (isAll()) months = allMonths().slice(-24);
+    else for (let i = 5; i >= 0; i--) months.push(shiftMonth(UI.month, -i));
     const data = months.map(m => ({ m, ...sums(monthTx(m)) }));
     const max = Math.max(1, ...data.flatMap(d => [d.inc, d.exp]));
     if (data.every(d => !d.inc && !d.exp)) return '';
-    return `<section class="card"><div class="card-head"><h3>آخر 6 شهور</h3><small>دخل ومصاريف</small></div>
-      <div class="trend">${data.map(d => `<button type="button" class="tcol ${d.m === UI.month ? 'cur' : ''}" data-month="${d.m}" title="${monthLabel(d.m)}">
+    return `<section class="card"><div class="card-head"><h3>${isAll() ? 'كل الشهور' : 'آخر 6 شهور'}</h3><small>دخل ومصاريف</small></div>
+      <div class="trend ${months.length > 6 ? 'wide' : ''}" style="--n:${months.length}">${data.map(d => `<button type="button" class="tcol ${!isAll() && d.m === UI.month ? 'cur' : ''}" data-month="${d.m}" title="${monthLabel(d.m)}">
         <div class="tbars"><i class="b-in" style="height:${(d.inc / max) * 100}%"></i><i class="b-out" style="height:${(d.exp / max) * 100}%"></i></div>
-        <span>${monthName(d.m)}</span></button>`).join('')}</div>
+        <span>${monthName(d.m)}${isAll() && d.m.slice(5) === '01' ? `<br>${d.m.slice(0, 4)}` : ''}</span></button>`).join('')}</div>
       <div class="trend-key"><span class="k-in">دخل</span><span class="k-out">مصاريف</span></div></section>`;
   }
 
   /* ---------- views ---------- */
   function renderHome() {
-    const list = monthTx(UI.month);
+    const list = periodTx();
     const { inc, exp } = sums(list);
     const cash = cashNow();
     const { lent, borrowed } = debtTotals();
     const expItems = breakdown(list, 'expense');
     const incItems = breakdown(list, 'income');
-    const mName = monthName(UI.month);
-    let h = '';
+    const mName = periodName();
+    let h = periodSeg();
 
     if (!LOCK && !S.pinAsked) {
       h += `<section class="card pin-hint"><span>🔒</span><div><b>حط رقم سري للتطبيق</b><small>عشان محدش يفتحه غيرك</small></div>
@@ -383,12 +431,12 @@
       </div></section>`;
 
     const diff = r2(inc - exp);
-    h += `<section class="card"><div class="card-head"><h3>شهر ${mName}</h3><small>${opsCount(list.length)}</small></div>
+    h += `<section class="card"><div class="card-head"><h3>${isAll() ? '📊 من أول ما بدأت' : `شهر ${mName}`}</h3><small>${opsCount(list.length)}</small></div>
       <div class="stats">
         <div class="stat in"><span>دخلك</span><b>${money(inc)}</b></div>
         <div class="stat out"><span>صرفت</span><b>${money(exp)}</b></div>
         <div class="stat net ${diff < 0 ? 'neg' : ''}"><span>${diff < 0 ? 'زيادة عن دخلك' : 'فاضل / وفّرت'}</span><b>${money(Math.abs(diff))}</b></div>
-      </div>${budgetBlock(exp)}</section>`;
+      </div>${isAll() ? '' : budgetBlock(exp)}</section>`;
 
     h += rewardsHomeCard();
 
@@ -400,12 +448,13 @@
     h += `<section class="card"><div class="card-head"><h3>فلوسك راحت فين؟</h3><small>${mName}</small></div>
       ${expItems.length
         ? `<div class="donut-wrap">${donut(expItems, exp)}<div class="donut-center"><small>المصاريف</small><b>${money(exp)}</b></div></div>${legend(expItems, exp)}`
-        : empty('لسه ماسجلتش مصاريف الشهر ده', '🧾')}</section>`;
+        : empty(isAll() ? 'لسه ماسجلتش مصاريف' : 'لسه ماسجلتش مصاريف الشهر ده', '🧾')}</section>`;
 
     h += `<section class="card"><div class="card-head"><h3>دخلك جه منين؟</h3><small>${mName}</small></div>
-      ${incItems.length ? legend(incItems, inc) : empty('لسه ماسجلتش دخل الشهر ده', '💰')}</section>`;
+      ${incItems.length ? legend(incItems, inc) : empty(isAll() ? 'لسه ماسجلتش دخل' : 'لسه ماسجلتش دخل الشهر ده', '💰')}</section>`;
 
     h += trend();
+    if (isAll()) h += monthsTable();
 
     const latest = [...S.transactions, ...debtEvents()].sort((a, b) => b.date.localeCompare(a.date) || b.at - a.at).slice(0, 6);
     h += `<section class="card"><div class="card-head"><h3>آخر العمليات</h3>${latest.length ? '<button type="button" class="link" data-go="tx">شوف الكل</button>' : ''}</div>
@@ -415,7 +464,8 @@
   }
 
   function renderTx() {
-    let list = monthTx(UI.month);
+    $('#tx-period').innerHTML = periodSeg();
+    let list = periodTx();
     const all = sums(list);
     if (UI.txType !== 'all') list = list.filter(t => t.type === UI.txType);
     if (UI.txCat) list = list.filter(t => catById(t.catId, t.type).id === UI.txCat);
@@ -424,7 +474,7 @@
     const q = UI.q.trim().toLowerCase();
     if (q) list = list.filter(t => t.note.toLowerCase().includes(q) || t.tag.toLowerCase().includes(q) || catById(t.catId, t.type).name.toLowerCase().includes(q) || String(t.amount).includes(q));
     if (UI.txType === 'all' && !UI.txCat) {
-      const evs = debtEvents(UI.month).filter(e => !q || e.title.toLowerCase().includes(q) || e.sub.toLowerCase().includes(q));
+      const evs = debtEvents(isAll() ? null : UI.month).filter(e => !q || e.title.toLowerCase().includes(q) || e.sub.toLowerCase().includes(q));
       list = list.concat(evs);
     }
     list.sort((a, b) => b.date.localeCompare(a.date) || b.at - a.at);
@@ -440,7 +490,7 @@
       const rows = [...m].sort((a, b) => b[1].total - a[1].total);
       if (rows.length > 1 || (rows[0] && rows[0][0] !== '__none')) {
         const max = rows[0][1].total || 1;
-        tagCard = `<section class="card tagcard"><div class="card-head"><h3>${esc(fc.icon)} تفصيل ${esc(fc.name)}</h3><small>${monthName(UI.month)}</small></div>
+        tagCard = `<section class="card tagcard"><div class="card-head"><h3>${esc(fc.icon)} تفصيل ${esc(fc.name)}</h3><small>${periodName()}</small></div>
           ${rows.map(([k, v]) => `<button type="button" class="tagrow ${UI.txTag === k ? 'on' : ''}" data-tag="${esc(k)}">
             <span class="nm">${k === '__none' ? '<i>من غير تفصيل</i>' : esc(k)}</span><span class="am">${money(v.total)}</span>
             <span class="lbar"><i style="width:${(v.total / max) * 100}%;background:${fc.color}"></i></span><span class="pc">${opsCount(v.n)}</span></button>`).join('')}</section>`;
@@ -450,11 +500,11 @@
     const filtered = sums(list.filter(t => !t.debt));
     const isFiltered = UI.txType !== 'all' || UI.txCat || q;
     $('#tx-summary').innerHTML = `<div class="sum-row">
-      <div class="stat in"><span>${isFiltered ? 'دخل (النتايج)' : `دخل ${monthName(UI.month)}`}</span><b>${money(isFiltered ? filtered.inc : all.inc)}</b></div>
-      <div class="stat out"><span>${isFiltered ? 'مصاريف (النتايج)' : `مصاريف ${monthName(UI.month)}`}</span><b>${money(isFiltered ? filtered.exp : all.exp)}</b></div></div>${tagCard}`;
+      <div class="stat in"><span>${isFiltered ? 'دخل (النتايج)' : `دخل ${periodName()}`}</span><b>${money(isFiltered ? filtered.inc : all.inc)}</b></div>
+      <div class="stat out"><span>${isFiltered ? 'مصاريف (النتايج)' : `مصاريف ${periodName()}`}</span><b>${money(isFiltered ? filtered.exp : all.exp)}</b></div></div>${tagCard}`;
 
     if (!list.length) {
-      $('#tx-list').innerHTML = `<div class="card">${empty(isFiltered ? 'مفيش نتايج' : `مفيش عمليات في ${monthLabel(UI.month)}`, '🔍')}</div>`;
+      $('#tx-list').innerHTML = `<div class="card">${empty(isFiltered ? 'مفيش نتايج' : (isAll() ? 'مفيش عمليات لسه' : `مفيش عمليات في ${monthLabel(UI.month)}`), '🔍')}</div>`;
       return;
     }
     const groups = new Map();
@@ -578,14 +628,14 @@
         <button type="button" class="btn primary block" id="install-btn" hidden style="margin-top:10px">ثبّت التطبيق</button>
       </section>
       <button type="button" class="btn block" id="app-update" style="margin-top:14px">🔄 حدّث التطبيق لآخر نسخة</button>
-      <p class="about">${APP} · v1.9 · شغال من غير نت</p>`;
+      <p class="about">${APP} · v2.0 · شغال من غير نت</p>`;
     $('#install-btn').hidden = !deferredInstall;
   }
 
   function updateHeader() {
     $('#top-title').textContent = TITLES[UI.view];
     const showMonth = UI.view === 'home' || UI.view === 'tx';
-    $('#month-nav').hidden = !showMonth;
+    $('#month-nav').hidden = !showMonth || isAll();
     $('#m-label').textContent = monthLabel(UI.month);
     $('#m-next').disabled = false;
     $('#open-settings').classList.toggle('on', UI.view === 'settings');
@@ -2337,7 +2387,8 @@ ${tagLines ? `\nالتفاصيل اللي اتسجلت قبل كده في كل �
     if (ds.go) { if (ds.dir) UI.debtDir = ds.dir; return nav(ds.go); }
     if (ds.tx) return openTx(ds.tx);
     if (ds.cat && t.closest('.legend')) { UI.txCat = ds.cat; UI.txTag = null; UI.txType = 'all'; return nav('tx'); }
-    if (ds.month) { UI.month = ds.month; return render(); }
+    if (ds.month) { UI.month = ds.month; UI.period = 'month'; try { localStorage.setItem('abuhanan.period', 'month'); } catch (e) { /* ignore */ } window.scrollTo(0, 0); return render(); }
+    if (ds.period) { UI.period = ds.period; try { localStorage.setItem('abuhanan.period', UI.period); } catch (e) { /* ignore */ } return render(); }
     if ('close' in ds) return t.closest('dialog').close();
 
     switch (t.id) {

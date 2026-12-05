@@ -1082,3 +1082,17 @@ body.on-ai .toast { bottom: calc(var(--tab-h) + 80px + env(safe-area-inset-botto
 .qrow > span small { font-weight: 400; color: var(--muted); font-size: 11.5px; }
 .qrow .qv { width: 130px !important; flex: none; text-align: center; font-family: 'Alexandria', sans-serif; font-weight: 700; direction: ltr; background: var(--card); }
 .qrow.new input:first-child { flex: 1; background: var(--card); }
+
+/* ===== شهر بشهر / من الأول ===== */
+.period-seg { margin-top: 6px; }
+#view-home > .period-seg { margin-bottom: 10px; }
+.period-seg button { font-size: 13.5px; }
+.trend.wide { grid-template-columns: repeat(var(--n), 44px); overflow-x: auto; padding-bottom: 6px; }
+.trend.wide .tcol span { text-align: center; line-height: 1.3; }
+.mtable { display: grid; gap: 2px; }
+.mrow { display: grid; grid-template-columns: 1.3fr 1fr 1fr 1fr; gap: 6px; align-items: center; padding: 9px 6px; border-radius: 10px; text-align: start; font-size: 13px; width: 100%; }
+.mrow:not(.head):hover { background: var(--card-2); }
+.mrow.head { font-size: 12px; color: var(--muted); font-weight: 600; border-bottom: 1px solid var(--line); border-radius: 0; }
+.mrow > span:first-child { font-weight: 600; }
+.mrow .money .num { font-size: 12.5px; }
+.mrow .cur { display: none; }
