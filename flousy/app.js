@@ -154,7 +154,7 @@
     out.lastAcc = { expense: fixAcc(la.expense), income: fixAcc(la.income) };
     const rw = d.rewards && typeof d.rewards === 'object' ? d.rewards : {};
     out.rewards = {
-      init: !!rw.init, xp: Math.max(0, Math.round(+rw.xp || 0)), spent: Math.max(0, Math.round(+rw.spent || 0)), txCount: Math.max(0, +rw.txCount || 0),
+      init: !!rw.init, ver: +rw.ver || 1, xp: Math.max(0, Math.round(+rw.xp || 0)), spent: Math.max(0, Math.round(+rw.spent || 0)), txCount: Math.max(0, +rw.txCount || 0),
       streak: +rw.streak || 0, best: +rw.best || 0,
       keys: rw.keys && typeof rw.keys === 'object' ? rw.keys : {}, flags: rw.flags && typeof rw.flags === 'object' ? rw.flags : {},
       log: (Array.isArray(rw.log) ? rw.log : []).filter(e => e && e.label).slice(0, 60),
@@ -641,7 +641,7 @@
         <button type="button" class="btn primary block" id="install-btn" hidden style="margin-top:10px">ثبّت التطبيق</button>
       </section>
       <button type="button" class="btn block" id="app-update" style="margin-top:14px">🔄 حدّث التطبيق لآخر نسخة</button>
-      <p class="about">${APP} · v2.1 · شغال من غير نت</p>`;
+      <p class="about">${APP} · v2.2 · شغال من غير نت</p>`;
     $('#install-btn').hidden = !deferredInstall;
   }
 
@@ -2159,24 +2159,24 @@ ${tagLines ? `\nالتفاصيل اللي اتسجلت قبل كده في كل �
     return { L, name: LEVELS[L - 1], from: lvlNeed(L), to: L < LEVELS.length ? lvlNeed(L + 1) : null };
   }
   const BADGES = [
-    { id: 'first_tx', icon: '✍️', name: 'أول خطوة', desc: 'سجّلت أول عملية', xp: 20, test: () => S.transactions.length >= 1 },
-    { id: 'tx_50', icon: '📒', name: 'نَفَس طويل', desc: '50 عملية متسجلة', xp: 50, test: () => S.transactions.length >= 50 },
-    { id: 'tx_200', icon: '📚', name: 'أرشيف كامل', desc: '200 عملية متسجلة', xp: 150, test: () => S.transactions.length >= 200 },
-    { id: 'streak_3', icon: '🔥', name: 'ولّعت', desc: '3 أيام ورا بعض بتسجّل', xp: 30, test: () => R().best >= 3 },
-    { id: 'streak_7', icon: '🔥', name: 'أسبوع نار', desc: '7 أيام ورا بعض', xp: 80, test: () => R().best >= 7 },
-    { id: 'streak_30', icon: '☄️', name: 'شهر من غير ما تفوّت', desc: '30 يوم ورا بعض', xp: 300, test: () => R().best >= 30 },
-    { id: 'smart', icon: '✨', name: 'بتكلم الذكاء', desc: 'سجّلت بالكلام لأول مرة', xp: 20, test: () => R().flags.smart },
-    { id: 'tagger', icon: '🏷️', name: 'دقيق', desc: '10 عمليات ليها تفصيل', xp: 40, test: () => S.transactions.filter(t => t.tag).length >= 10 },
-    { id: 'budget', icon: '🎯', name: 'عندك هدف', desc: 'حددت ميزانية للشهر', xp: 20, test: () => S.budget > 0 },
+    { id: 'first_tx', icon: '✍️', name: 'أول خطوة', desc: 'سجّلت أول عملية', xp: 0, test: () => S.transactions.length >= 1 },
+    { id: 'tx_50', icon: '📒', name: 'نَفَس طويل', desc: '50 عملية متسجلة', xp: 0, test: () => S.transactions.length >= 50 },
+    { id: 'tx_200', icon: '📚', name: 'أرشيف كامل', desc: '200 عملية متسجلة', xp: 0, test: () => S.transactions.length >= 200 },
+    { id: 'streak_3', icon: '🔥', name: 'ولّعت', desc: '3 أيام ورا بعض بتسجّل', xp: 0, test: () => R().best >= 3 },
+    { id: 'streak_7', icon: '🔥', name: 'أسبوع نار', desc: '7 أيام ورا بعض', xp: 0, test: () => R().best >= 7 },
+    { id: 'streak_30', icon: '☄️', name: 'شهر من غير ما تفوّت', desc: '30 يوم ورا بعض', xp: 0, test: () => R().best >= 30 },
+    { id: 'smart', icon: '✨', name: 'بتكلم الذكاء', desc: 'سجّلت بالكلام لأول مرة', xp: 0, test: () => R().flags.smart },
+    { id: 'tagger', icon: '🏷️', name: 'دقيق', desc: '10 عمليات ليها تفصيل', xp: 0, test: () => S.transactions.filter(t => t.tag).length >= 10 },
+    { id: 'budget', icon: '🎯', name: 'عندك هدف', desc: 'حددت ميزانية للشهر', xp: 0, test: () => S.budget > 0 },
     { id: 'under_budget', icon: '🛡️', name: 'ملتزم', desc: 'قفلت شهر تحت الميزانية', xp: 0, test: () => Object.keys(R().keys).some(k => k.startsWith('budget_')) },
     { id: 'saver', icon: '🐷', name: 'حوّاش', desc: 'وفّرت 20% من دخلك في شهر', xp: 0, test: () => Object.keys(R().keys).some(k => k.startsWith('save20_')) },
     { id: 'debt_free', icon: '🕊️', name: 'خالص', desc: 'سدّدت كل اللي عليك', xp: 80, test: () => S.debts.some(d => d.dir === 'borrowed') && !S.debts.some(d => d.dir === 'borrowed' && remainingOf(d) > 0) },
     { id: 'collector', icon: '🤲', name: 'حقك رجع', desc: 'حد رجّعلك سلفة كاملة', xp: 40, test: () => S.debts.some(d => d.dir === 'lent' && remainingOf(d) <= 0) },
-    { id: 'gold', icon: '🟡', name: 'دهبك في الحفظ', desc: 'سجّلت دهبك', xp: 30, test: () => S.gold.items.length > 0 },
-    { id: 'investor', icon: '📈', name: 'مستثمر', desc: 'سجّلت محفظتك', xp: 30, test: () => S.stocks.holdings.length > 0 },
-    { id: 'advisor', icon: '🤖', name: 'بتسأل', desc: 'سألت المستشار المالي', xp: 20, test: () => R().flags.advisor },
-    { id: 'backup', icon: '💾', name: 'حريص', desc: 'خدت نسخة احتياطية', xp: 25, test: () => R().flags.backup },
-    { id: 'pin', icon: '🔒', name: 'خزنة', desc: 'قفلت التطبيق برقم سري', xp: 20, test: () => !!LOCK },
+    { id: 'gold', icon: '🟡', name: 'دهبك في الحفظ', desc: 'سجّلت دهبك', xp: 0, test: () => S.gold.items.length > 0 },
+    { id: 'investor', icon: '📈', name: 'مستثمر', desc: 'سجّلت محفظتك', xp: 0, test: () => S.stocks.holdings.length > 0 },
+    { id: 'advisor', icon: '🤖', name: 'بتسأل', desc: 'سألت المستشار المالي', xp: 0, test: () => R().flags.advisor },
+    { id: 'backup', icon: '💾', name: 'حريص', desc: 'خدت نسخة احتياطية', xp: 0, test: () => R().flags.backup },
+    { id: 'pin', icon: '🔒', name: 'خزنة', desc: 'قفلت التطبيق برقم سري', xp: 0, test: () => !!LOCK },
   ];
   const R = () => S.rewards;
   let rewardQueue = [], celebrateTimer = 0;
@@ -2220,24 +2220,35 @@ ${tagLines ? `\nالتفاصيل اللي اتسجلت قبل كده في كل �
   function rewardsTick() {
     const r = R();
     const before = levelOf(r.xp).L;
-    const n = S.transactions.length;
-    if (n > r.txCount) { gain(null, (n - r.txCount) * 5, n - r.txCount === 1 ? 'سجّلت عملية' : `سجّلت ${opsCount(n - r.txCount)}`); r.txCount = n; }
+    // 💰 النقط على الفلوس الحقيقية بس: نقطة لكل 100 جنيه دخل أو تحويش، مش على المصاريف
+    const P = v => Math.max(1, Math.round(v / 100));
+    let incN = 0, incXp = 0;
+    for (const t of S.transactions) {
+      if (t.type !== 'income' || r.keys['inc_' + t.id]) continue;
+      r.keys['inc_' + t.id] = Date.now(); incN++; incXp += P(t.amount);
+    }
+    if (incXp) { r.xp += incXp; r.log.unshift({ at: Date.now(), xp: incXp, label: incN === 1 ? 'دخل جديد 💰' : `${incN} دخل جديد 💰` }); rewardQueue.push({ xp: incXp, label: 'دخل', kind: 'xp' }); }
+    for (const t of S.transfers) {
+      if (!isInv(t.to) || isInv(t.from) || r.keys['sav_' + t.id]) continue;
+      gain('sav_' + t.id, P(t.amount), `حوّشت ${nf.format(t.amount)} في ${endLabel(t.to)} 🐷`, 'xp');
+    }
     const days = activeDays();
-    let newDays = 0;
-    for (const day of days) if (!r.keys['day_' + day]) { r.keys['day_' + day] = Date.now(); newDays++; }
-    if (newDays) { r.xp += newDays * 10; r.log.unshift({ at: Date.now(), xp: newDays * 10, label: newDays === 1 ? 'يوم تسجيل جديد 📅' : `${newDays} أيام تسجيل` }); rewardQueue.push({ xp: newDays * 10, label: 'يوم تسجيل', kind: 'xp' }); }
     r.streak = streakNow(days);
     r.best = Math.max(r.best, bestStreak(days), r.streak);
-    // تحدي الأسبوع: سجّل 5 أيام
-    const ws = weekStart();
-    const weekDays = [...days].filter(d => d >= ws).length;
-    if (weekDays >= 5) gain('week5_' + ws, 60, 'خلّصت تحدي الأسبوع 💪', 'challenge');
-    // الشهور اللي خلصت: تحت الميزانية / وفّرت 20%
+    // الأسابيع اللي خلصت: دخلك كان أكتر من مصاريفك
+    for (let i = 1; i <= 8; i++) {
+      const ws = weekStart(new Date(Date.now() - i * 7 * 86400000)), we = weekStart(new Date(Date.now() - (i - 1) * 7 * 86400000));
+      if (r.keys['wk_' + ws]) continue;
+      const w = sums(S.transactions.filter(t => t.date >= ws && t.date < we));
+      if (w.inc > 0 && w.inc > w.exp) gain('wk_' + ws, 50, `أسبوع ${fmtDay(ws)}: دخلك كان أكتر من مصاريفك 💪`, 'challenge');
+    }
+    // الشهور اللي خلصت: اللي وفّرته فعلاً + تحت الميزانية + وفّرت 20%
     const cur = curYM();
     const months = new Set(S.transactions.map(t => t.date.slice(0, 7)));
     for (const ym of months) {
       if (ym >= cur) continue;
       const s = sums(monthTx(ym));
+      if (s.inc - s.exp > 0) gain('saved_' + ym, P(s.inc - s.exp), `وفّرت ${nf.format(r2(s.inc - s.exp))} في ${monthLabel(ym)} 🐷`, 'challenge');
       if (S.budget > 0 && s.exp > 0 && s.exp <= S.budget) gain('budget_' + ym, 100, `قفلت ${monthLabel(ym)} تحت الميزانية 🛡️`, 'challenge');
       if (s.inc > 0 && (s.inc - s.exp) / s.inc >= 0.2) gain('save20_' + ym, 100, `وفّرت ${pct((s.inc - s.exp) / s.inc)} في ${monthLabel(ym)} 🐷`, 'challenge');
     }
@@ -2263,7 +2274,7 @@ ${tagLines ? `\nالتفاصيل اللي اتسجلت قبل كده في كل �
       confetti();
       showReward(big.kind === 'level' ? '🎉' : big.kind === 'badge' ? '🏅' : '💪', big.label, xp ? `+${xp} نقطة` : '');
     } else if (xp) {
-      toast(`+${xp} نقطة ⭐${R().streak > 1 ? ` · 🔥 ${R().streak} أيام` : ''}`);
+      toast(`+${xp} نقطة 💰`);
     }
     if (UI.view === 'home' || UI.view === 'rewards') render();
   }
@@ -2307,7 +2318,7 @@ ${tagLines ? `\nالتفاصيل اللي اتسجلت قبل كده في كل �
     return `<button type="button" class="card rw-home" data-view="rewards">
       <div class="rw-top"><span class="rw-lvl">${lv.name}</span><span class="rw-streak ${r.streak ? 'on' : ''}">🔥 ${r.streak} ${r.streak === 1 ? 'يوم' : 'أيام'}</span></div>
       <div class="bar rw-bar"><i style="width:${Math.min(100, prog * 100)}%"></i></div>
-      <div class="rw-sub"><span>⭐ ${nf.format(r.xp)} نقطة${lv.to ? ` — فاضل ${nf.format(lv.to - r.xp)} للمستوى الجاي` : ''}</span><span>${today ? 'سجّلت النهارده ✓' : 'سجّل حاجة النهارده عشان السلسلة 🔥'}</span></div>
+      <div class="rw-sub"><span>⭐ ${nf.format(r.xp)} نقطة${lv.to ? ` — فاضل ${nf.format(lv.to - r.xp)} للمستوى الجاي` : ''}</span><span>💰 النقط على الدخل والتحويش بس</span></div>
     </button>`;
   }
   const today_ = () => today();
@@ -2325,14 +2336,16 @@ ${tagLines ? `\nالتفاصيل اللي اتسجلت قبل كده في كل �
       <h3>${lv.name.split(' ').slice(1).join(' ')} — مستوى ${lv.L}</h3>
       <div class="bar rw-bar"><i style="width:${Math.min(100, prog * 100)}%"></i></div>
       <p class="muted">⭐ ${nf.format(r.xp)} نقطة${lv.to ? ` · فاضل ${nf.format(lv.to - r.xp)} لـ ${LEVELS[lv.L]}` : ' · وصلت لأعلى مستوى!'}</p>
-      <div class="rw-stats"><span><b>🔥 ${r.streak}</b><small>أيام ورا بعض</small></span><span><b>🏅 ${earned}/${BADGES.length}</b><small>وسام</small></span><span><b>🎁 ${nf.format(avail)}</b><small>نقطة تصرفها</small></span></div>
+      <div class="rw-stats"><span><b>🔥 ${r.streak}</b><small>أيام ورا بعض</small></span><span><b>🏅 ${earned}/${BADGES.length}</b><small>وسام</small></span><span><b>🎁 ${nf.format(Math.max(0, avail))}</b><small>نقطة تصرفها</small></span></div>
     </section>`;
     // تحديات
+    const we = sums(S.transactions.filter(t => t.date >= ws));
     const chal = [
-      { icon: '📅', name: 'سجّل 5 أيام الأسبوع ده', xp: 60, done: !!r.keys['week5_' + ws], p: Math.min(1, weekDays / 5), txt: `${weekDays}/5 أيام` },
+      { icon: '📅', name: 'خلّي دخلك أكتر من مصاريفك الأسبوع ده', xp: 50, done: false, p: we.inc > 0 ? Math.min(1, we.inc / Math.max(1, we.exp)) : 0, txt: we.inc || we.exp ? `دخل ${amtText(we.inc)} · مصاريف ${amtText(we.exp)}` : 'لسه مفيش حاجة الأسبوع ده', bad: we.exp > we.inc && we.inc > 0 },
+      { icon: '💰', name: `وفّر من دخل ${monthName(ym)}`, xp: Math.max(0, Math.round((s.inc - s.exp) / 100)), done: false, p: s.inc > 0 ? Math.max(0, Math.min(1, (s.inc - s.exp) / s.inc)) : 0, txt: s.inc > 0 ? (s.inc >= s.exp ? `موفّر ${amtText(s.inc - s.exp)} لحد دلوقتي — بتنزل نقطها آخر الشهر` : 'مصاريفك عدّت دخلك الشهر ده 😕') : 'سجّل دخلك الأول', bad: s.exp > s.inc && s.inc > 0 },
       S.budget > 0
         ? { icon: '🛡️', name: `خليك تحت ميزانية ${monthName(ym)}`, xp: 100, done: false, p: Math.min(1, s.exp / S.budget), txt: s.exp <= S.budget ? `صرفت ${amtText(s.exp)} من ${amtText(S.budget)} — كمّل كده` : 'عدّيت الميزانية الشهر ده 😕', bad: s.exp > S.budget }
-        : { icon: '🎯', name: 'حدد ميزانية للشهر', xp: 20, done: false, p: 0, txt: 'من الإعدادات ⚙️', go: 'settings' },
+        : { icon: '🎯', name: 'حدد ميزانية للشهر', xp: 100, done: false, p: 0, txt: 'من الإعدادات ⚙️ — وقفّل الشهر تحتها' },
       { icon: '🐷', name: `وفّر 20% من دخل ${monthName(ym)}`, xp: 100, done: false, p: s.inc > 0 ? Math.max(0, Math.min(1, ((s.inc - s.exp) / s.inc) / 0.2)) : 0, txt: s.inc > 0 ? `موفّر ${pct(Math.max(0, (s.inc - s.exp) / s.inc))} لحد دلوقتي` : 'سجّل دخلك الأول' },
     ];
     h += `<section class="card"><div class="card-head"><h3>💪 التحديات</h3><small>النقط بتنزل لما تخلص</small></div>
@@ -2365,8 +2378,9 @@ ${tagLines ? `\nالتفاصيل اللي اتسجلت قبل كده في كل �
       <div class="badges">${BADGES.map(b => { const on = !!r.keys['badge_' + b.id]; return `<div class="badge ${on ? 'on' : ''}"><span>${on ? b.icon : '🔒'}</span><b>${esc(b.name)}</b><small>${esc(b.desc)}</small></div>`; }).join('')}</div></section>`;
     // إزاي تكسب نقط
     h += `<section class="card"><div class="card-head"><h3>⭐ إزاي تكسب نقط</h3></div><ul class="insights">
-      <li>✍️ كل عملية تسجّلها: <b>+5</b></li><li>📅 كل يوم تسجّل فيه: <b>+10</b> — ولو ورا بعض السلسلة 🔥 بتكبر</li>
-      <li>💪 تحدي الأسبوع: <b>+60</b> · الشهر تحت الميزانية: <b>+100</b> · توفير 20%: <b>+100</b></li><li>🏅 كل وسام جديد: نقط زيادة</li></ul></section>`;
+      <li>💰 كل 100 جنيه دخل: <b>+1</b> نقطة</li><li>🐷 كل 100 جنيه تحوّشها في ثاندر/كلاودز: <b>+1</b></li>
+      <li>📆 آخر كل شهر: نقطة لكل 100 جنيه وفّرتها فعلاً + <b>100</b> لو تحت الميزانية + <b>100</b> لو وفّرت 20%</li>
+      <li>📅 كل أسبوع دخلك فيه أكتر من مصاريفك: <b>+50</b></li><li>🚫 المصاريف مالهاش نقط — النقط على اللي بتكسبه وتحوّشه بس 😉</li></ul></section>`;
     if (r.log.length) {
       h += `<details class="card moves"><summary>📜 آخر النقط اللي كسبتها</summary><ul>${r.log.slice(0, 25).map(e => `<li><span>${dayLabel(dstr(new Date(e.at)))} · ${esc(e.label)}</span><b class="${e.xp < 0 ? 'down' : 'up'}">${e.xp > 0 ? '+' : ''}${e.xp}</b></li>`).join('')}</ul></details>`;
     }
@@ -3006,16 +3020,21 @@ ${tagLines ? `\nالتفاصيل اللي اتسجلت قبل كده في كل �
   applyTheme();
   applyHide();
   go(location.hash.slice(1) || 'home');
+  if (S.rewards.init && S.rewards.ver !== 2) {
+    // النظام الجديد: نعيد حساب النقط على الدخل والتحويش بس
+    Object.assign(S.rewards, { init: false, xp: 0, keys: {}, log: [] });
+  }
   if (!S.rewards.init) {
+    S.rewards.ver = 2;
     // أول مرة: بنحسب نقط كل اللي اتسجل قبل كده كهدية ترحيب
     // الشهور القديمة أوي ماتتحسبش عشان المستويات تفضل ليها طعم
-    for (const t of S.transactions) { const ym = t.date.slice(0, 7); if (ym < shiftMonth(curYM(), -2)) { S.rewards.keys['budget_' + ym] = S.rewards.keys['budget_' + ym] || 1; S.rewards.keys['save20_' + ym] = S.rewards.keys['save20_' + ym] || 1; } }
+    for (const t of S.transactions) { const ym = t.date.slice(0, 7); if (ym < shiftMonth(curYM(), -2)) { S.rewards.keys['budget_' + ym] = S.rewards.keys['budget_' + ym] || 1; S.rewards.keys['save20_' + ym] = S.rewards.keys['save20_' + ym] || 1; S.rewards.keys['saved_' + ym] = S.rewards.keys['saved_' + ym] || 1; } }
     rewardsTick();
     const gained = rewardQueue.reduce((a, e) => a + e.xp, 0);
     rewardQueue = [];
     S.rewards.init = true;
     try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* ignore */ }
-    if (gained > 0) setTimeout(() => { confetti(); showReward('🏆', `أهلاً في المكافآت! خدت ${nf.format(gained)} نقطة`, `على اللي سجّلته قبل كده — إنت دلوقتي ${levelOf(S.rewards.xp).name}`); }, 900);
+    if (gained > 0) setTimeout(() => { confetti(); showReward('🏆', `خدت ${nf.format(gained)} نقطة على دخلك وتحويشك`, `النقط بقت على الفلوس الحقيقية بس — إنت دلوقتي ${levelOf(S.rewards.xp).name}`); }, 900);
     render();
   } else {
     rewardsTick();
