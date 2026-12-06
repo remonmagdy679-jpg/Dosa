@@ -96,6 +96,9 @@
       ],
       transactions: [],
       debts: [],
+      accounts: [{ id: 'cash', name: 'كاش في جيبي', icon: '💵', adj: 0 }, { id: 'bank', name: 'الفيزا / البنك', icon: '💳', adj: 0 }],
+      transfers: [],
+      lastAcc: { expense: 'cash', income: 'cash' },
       gold: { items: [], prices: { k24: 0, k21: 0, k18: 0, at: 0, source: '', url: '' } },
       stocks: { holdings: [], cash: 0, at: 0, broker: '', notes: [], moves: [] },
       rewards: { init: false, xp: 0, spent: 0, txCount: 0, streak: 0, best: 0, keys: {}, flags: {}, log: [], goals: [] },
@@ -126,16 +129,29 @@
     const okDate = s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s);
     out.transactions = (Array.isArray(d.transactions) ? d.transactions : [])
       .filter(t => t && t.id && (t.type === 'expense' || t.type === 'income') && +t.amount > 0 && okDate(t.date))
-      .map(t => ({ id: String(t.id), type: t.type, amount: r2(t.amount), catId: String(t.catId), date: t.date, note: String(t.note || '').slice(0, 120), tag: String(t.tag || '').trim().slice(0, 30), at: +t.at || 0 }));
+      .map(t => ({ id: String(t.id), type: t.type, amount: r2(t.amount), catId: String(t.catId), date: t.date, note: String(t.note || '').slice(0, 120), tag: String(t.tag || '').trim().slice(0, 30), acc: String(t.acc || 'cash'), at: +t.at || 0 }));
     out.debts = (Array.isArray(d.debts) ? d.debts : [])
       .filter(x => x && x.id && (x.dir === 'lent' || x.dir === 'borrowed') && +x.amount > 0)
       .map(x => ({
         id: String(x.id), dir: x.dir, person: String(x.person || 'من غير اسم').slice(0, 40), amount: r2(x.amount),
         date: okDate(x.date) ? x.date : today(), due: okDate(x.due) ? x.due : '', note: String(x.note || '').slice(0, 120),
-        affects: x.affects !== false, at: +x.at || 0, purpose: String(x.purpose || '').slice(0, 120),
+        affects: x.affects !== false, acc: String(x.acc || 'cash'), at: +x.at || 0, purpose: String(x.purpose || '').slice(0, 120),
         payments: (Array.isArray(x.payments) ? x.payments : []).filter(p => p && +p.amount > 0)
           .map(p => ({ id: String(p.id || uid()), amount: r2(p.amount), date: okDate(p.date) ? p.date : today(), note: String(p.note || '').slice(0, 80) })),
       }));
+    if (Array.isArray(d.accounts) && d.accounts.length) {
+      out.accounts = d.accounts.filter(a => a && a.id && a.name).map(a => ({ id: String(a.id), name: String(a.name).slice(0, 24), icon: String(a.icon || '👛').slice(0, 8), adj: r2(a.adj) }));
+      if (!out.accounts.length) out.accounts = makeDefaults().accounts;
+    }
+    const accIds = new Set(out.accounts.map(a => a.id));
+    const fixAcc = id => accIds.has(id) ? id : out.accounts[0].id;
+    out.transactions.forEach(t => { t.acc = fixAcc(t.acc); });
+    out.debts.forEach(x => { x.acc = fixAcc(x.acc); });
+    const okEnd = v => typeof v === 'string' && (v.startsWith('inv:') || accIds.has(v));
+    out.transfers = (Array.isArray(d.transfers) ? d.transfers : []).filter(t => t && t.id && +t.amount > 0 && okEnd(t.from) && okEnd(t.to) && okDate(t.date))
+      .map(t => ({ id: String(t.id), from: t.from, to: t.to, amount: r2(t.amount), date: t.date, note: String(t.note || '').slice(0, 80), at: +t.at || 0 }));
+    const la = d.lastAcc && typeof d.lastAcc === 'object' ? d.lastAcc : {};
+    out.lastAcc = { expense: fixAcc(la.expense), income: fixAcc(la.income) };
     const rw = d.rewards && typeof d.rewards === 'object' ? d.rewards : {};
     out.rewards = {
       init: !!rw.init, xp: Math.max(0, Math.round(+rw.xp || 0)), spent: Math.max(0, Math.round(+rw.spent || 0)), txCount: Math.max(0, +rw.txCount || 0),
@@ -166,7 +182,7 @@
       cash: pos(st.cash), at: +st.at || 0, broker: String(st.broker || '').slice(0, 30),
       notes: (Array.isArray(st.notes) ? st.notes : []).map(String).slice(0, 8),
       moves: (Array.isArray(st.moves) ? st.moves : []).filter(m => m && isFinite(+m.amount) && +m.amount !== 0)
-        .map(m => ({ id: String(m.id || uid()), amount: r2(m.amount), date: okDate(m.date) ? m.date : today(), note: String(m.note || '').slice(0, 60) })),
+        .map(m => ({ id: String(m.id || uid()), amount: r2(m.amount), date: okDate(m.date) ? m.date : today(), note: String(m.note || '').slice(0, 60), tf: m.tf ? String(m.tf) : '' })),
     };
     return out;
   }
@@ -226,18 +242,8 @@
     return { lent: r2(lent), borrowed: r2(borrowed) };
   }
   /* الفلوس اللي معاك = رصيد البداية + الدخل − المصاريف ± حركة الديون */
-  function cashNow() {
-    const { inc, exp } = sums(S.transactions);
-    let c = S.opening + inc - exp;
-    for (const d of S.debts) {
-      const paid = paidOf(d);
-      if (d.dir === 'lent') c += (d.affects ? -d.amount : 0) + paid;
-      else c += (d.affects ? d.amount : 0) - paid;
-    }
-    for (const g of S.gold.items) if (g.fromCash && g.cost > 0) c -= g.cost;
-    for (const m of S.stocks.moves) c -= m.amount;
-    return r2(c);
-  }
+  /* الفلوس اللي معاك = مجموع كل الحسابات (كاش + فيزا + ...) */
+  function cashNow() { return r2(S.accounts.reduce((sum, a) => sum + accBal(a.id), 0)); }
   function daysElapsed(ym) {
     const cur = curYM();
     if (ym > cur) return 0;
@@ -265,10 +271,11 @@
       <span class="tx-main"><b>${esc(e.title)} <span class="tagc debt-tag">دين</span></b>${sub ? `<small>${sub}</small>` : ''}</span>
       <span class="tx-amt ${e.amount > 0 ? 'in' : 'out'}">${money(e.amount, true)}</span></button>`;
   }
-  const anyRow = (x, showDate) => x.debt ? evRow(x, showDate) : txRow(x, showDate);
+  const anyRow = (x, showDate) => x.trf ? trfRow(x, showDate) : x.debt ? evRow(x, showDate) : txRow(x, showDate);
   function txRow(t, showDate = false) {
     const c = catById(t.catId, t.type);
-    const sub = [showDate ? dayLabel(t.date) : '', esc(t.note)].filter(Boolean).join(' · ');
+    const ac = accById(t.acc);
+    const sub = [showDate ? dayLabel(t.date) : '', S.accounts.length > 1 ? `${esc(ac.icon)} ${esc(ac.name)}` : '', esc(t.note)].filter(Boolean).join(' · ');
     return `<button type="button" class="tx" data-tx="${t.id}">${iconBox(c)}
       <span class="tx-main"><b>${esc(c.name)}${t.tag ? ` <span class="tagc">${esc(t.tag)}</span>` : ''}</b>${sub ? `<small>${sub}</small>` : ''}</span>
       <span class="tx-amt ${t.type === 'income' ? 'in' : 'out'}">${money(t.type === 'income' ? t.amount : -t.amount, true)}</span></button>`;
@@ -427,6 +434,7 @@
       <div class="hero-actions">
         <button type="button" class="btn-in" data-add="income">+ دخل</button>
         <button type="button" class="btn-out" data-add="expense">− مصروف</button>
+        <button type="button" class="btn-trf" data-trfopen="1">🔁 تحويل</button>
         <button type="button" class="btn-ai" id="open-smart">✨ سجّل بالكلام — والذكاء الاصطناعي يصنّف</button>
       </div></section>`;
 
@@ -438,6 +446,7 @@
         <div class="stat net ${diff < 0 ? 'neg' : ''}"><span>${diff < 0 ? 'زيادة عن دخلك' : 'فاضل / وفّرت'}</span><b>${money(Math.abs(diff))}</b></div>
       </div>${isAll() ? '' : budgetBlock(exp)}</section>`;
 
+    h += accountsCard();
     h += rewardsHomeCard();
 
     const tips = insights(inc, exp, expItems);
@@ -456,7 +465,7 @@
     h += trend();
     if (isAll()) h += monthsTable();
 
-    const latest = [...S.transactions, ...debtEvents()].sort((a, b) => b.date.localeCompare(a.date) || b.at - a.at).slice(0, 6);
+    const latest = [...S.transactions, ...debtEvents(), ...transferEvents()].sort((a, b) => b.date.localeCompare(a.date) || b.at - a.at).slice(0, 6);
     h += `<section class="card"><div class="card-head"><h3>آخر العمليات</h3>${latest.length ? '<button type="button" class="link" data-go="tx">شوف الكل</button>' : ''}</div>
       ${latest.length ? latest.map(t => anyRow(t, true)).join('') : empty('اضغط على + تحت وسجّل أول عملية', '✍️')}</section>`;
 
@@ -469,20 +478,24 @@
     const all = sums(list);
     if (UI.txType !== 'all') list = list.filter(t => t.type === UI.txType);
     if (UI.txCat) list = list.filter(t => catById(t.catId, t.type).id === UI.txCat);
+    if (UI.txAcc) list = list.filter(t => t.acc === UI.txAcc);
     const catList_ = list;
     if (UI.txCat && UI.txTag) list = list.filter(t => (t.tag || '__none') === UI.txTag);
     const q = UI.q.trim().toLowerCase();
     if (q) list = list.filter(t => t.note.toLowerCase().includes(q) || t.tag.toLowerCase().includes(q) || catById(t.catId, t.type).name.toLowerCase().includes(q) || String(t.amount).includes(q));
     if (UI.txType === 'all' && !UI.txCat) {
-      const evs = debtEvents(isAll() ? null : UI.month).filter(e => !q || e.title.toLowerCase().includes(q) || e.sub.toLowerCase().includes(q));
+      const ym_ = isAll() ? null : UI.month;
+      const evs = [...debtEvents(ym_).filter(e => !UI.txAcc || (S.debts.find(d => d.id === e.debt) || {}).acc === UI.txAcc), ...transferEvents(ym_).filter(e => !UI.txAcc || e.from === UI.txAcc || e.to === UI.txAcc)]
+        .filter(e => !q || e.title.toLowerCase().includes(q) || (e.sub || '').toLowerCase().includes(q));
       list = list.concat(evs);
     }
     list.sort((a, b) => b.date.localeCompare(a.date) || b.at - a.at);
 
     $$('#tx-filter button').forEach(b => b.classList.toggle('on', b.dataset.v === UI.txType));
     const fc = UI.txCat ? S.categories.find(c => c.id === UI.txCat) : null;
-    $('#tx-catfilter').innerHTML = fc ? `<button type="button" class="filter-chip" id="clear-cat">${esc(fc.icon)} ${esc(fc.name)} <span aria-hidden="true">✕</span></button>`
-      + (UI.txTag ? ` <button type="button" class="filter-chip" id="clear-tag">${UI.txTag === '__none' ? 'من غير تفصيل' : esc(UI.txTag)} <span aria-hidden="true">✕</span></button>` : '') : '';
+    const accChip = UI.txAcc ? `<button type="button" class="filter-chip" id="clear-acc">${esc(accById(UI.txAcc).icon)} ${esc(accById(UI.txAcc).name)} — ${money(accBal(UI.txAcc))} <span aria-hidden="true">✕</span></button> ` : '';
+    $('#tx-catfilter').innerHTML = accChip + (fc ? `<button type="button" class="filter-chip" id="clear-cat">${esc(fc.icon)} ${esc(fc.name)} <span aria-hidden="true">✕</span></button>`
+      + (UI.txTag ? ` <button type="button" class="filter-chip" id="clear-tag">${UI.txTag === '__none' ? 'من غير تفصيل' : esc(UI.txTag)} <span aria-hidden="true">✕</span></button>` : '') : '');
     let tagCard = '';
     if (fc) {
       const m = new Map();
@@ -497,8 +510,8 @@
       }
     }
 
-    const filtered = sums(list.filter(t => !t.debt));
-    const isFiltered = UI.txType !== 'all' || UI.txCat || q;
+    const filtered = sums(list.filter(t => !t.debt && !t.trf));
+    const isFiltered = UI.txType !== 'all' || UI.txCat || UI.txAcc || q;
     $('#tx-summary').innerHTML = `<div class="sum-row">
       <div class="stat in"><span>${isFiltered ? 'دخل (النتايج)' : `دخل ${periodName()}`}</span><b>${money(isFiltered ? filtered.inc : all.inc)}</b></div>
       <div class="stat out"><span>${isFiltered ? 'مصاريف (النتايج)' : `مصاريف ${periodName()}`}</span><b>${money(isFiltered ? filtered.exp : all.exp)}</b></div></div>${tagCard}`;
@@ -510,7 +523,7 @@
     const groups = new Map();
     for (const t of list) { if (!groups.has(t.date)) groups.set(t.date, []); groups.get(t.date).push(t); }
     $('#tx-list').innerHTML = [...groups].map(([date, items]) => {
-      const s = sums(items.filter(t => !t.debt));
+      const s = sums(items.filter(t => !t.debt && !t.trf));
       const tot = [s.exp ? `<span class="out-c">صرفت ${money(s.exp)}</span>` : '', s.inc ? `دخل ${money(s.inc)}` : ''].filter(Boolean).join(' · ');
       return `<div class="day"><div class="day-head"><b>${dayLabel(date)}</b><span>${tot}</span></div><div class="card">${items.map(t => anyRow(t)).join('')}</div></div>`;
     }).join('');
@@ -628,7 +641,7 @@
         <button type="button" class="btn primary block" id="install-btn" hidden style="margin-top:10px">ثبّت التطبيق</button>
       </section>
       <button type="button" class="btn block" id="app-update" style="margin-top:14px">🔄 حدّث التطبيق لآخر نسخة</button>
-      <p class="about">${APP} · v2.0 · شغال من غير نت</p>`;
+      <p class="about">${APP} · v2.1 · شغال من غير نت</p>`;
     $('#install-btn').hidden = !deferredInstall;
   }
 
@@ -708,7 +721,7 @@
   }
 
   /* ---------- transaction sheet ---------- */
-  let editTx = null, txType = 'expense', txCat = null;
+  let editTx = null, txType = 'expense', txCat = null, txAcc = 'cash';
   function defaultDate() { return UI.month === curYM() ? today() : `${UI.month}-01`; }
   function paintTxForm() {
     $$('#tx-type button').forEach(b => b.classList.toggle('on', b.dataset.v === txType));
@@ -716,6 +729,8 @@
     if (!editTx) $('#tx-title').textContent = txType === 'income' ? 'دخل جديد' : 'مصروف جديد';
     $('.field-label', $('#form-tx')).textContent = txType === 'income' ? 'جه منين؟' : 'على إيه؟';
     paintTagList();
+    $('#tx-acc-label').textContent = txType === 'income' ? 'دخل فين؟' : 'الفلوس طلعت منين؟';
+    $('#tx-accs').innerHTML = accChips(txAcc);
     $('#tx-cats').innerHTML = S.categories.filter(c => c.type === txType).map(c =>
       `<button type="button" class="cat ${c.id === txCat ? 'on' : ''}" data-c="${c.id}" style="--c:${c.color}"><span>${esc(c.icon)}</span><small>${esc(c.name)}</small></button>`).join('');
   }
@@ -727,6 +742,7 @@
     editTx = t;
     txType = t ? t.type : type;
     txCat = t ? catById(t.catId, t.type).id : null;
+    txAcc = t ? t.acc : (S.lastAcc[txType] || S.accounts[0].id);
     $('#tx-title').textContent = 'تعديل العملية';
     $('#tx-amount').value = t ? t.amount : '';
     $('#tx-date').value = t ? t.date : defaultDate();
@@ -773,6 +789,7 @@
     $('#debt-purpose').value = d ? d.purpose : '';
     $('#debt-spend').checked = false;
     $('#debt-affects').checked = d ? d.affects : true;
+    $('#debt-acc').innerHTML = accOptions(d ? d.acc : S.accounts[0].id, false);
     $('#debt-del').hidden = !d;
     paintDebtForm();
     paintDebtPurpose();
@@ -820,9 +837,9 @@
   }
   function exportCSV() {
     const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    const rows = [['التاريخ', 'النوع', 'التصنيف', 'التفصيل', 'المبلغ', 'ملاحظة']];
+    const rows = [['التاريخ', 'النوع', 'التصنيف', 'التفصيل', 'الحساب', 'المبلغ', 'ملاحظة']];
     [...S.transactions].sort((a, b) => a.date.localeCompare(b.date)).forEach(t => {
-      rows.push([t.date, t.type === 'income' ? 'دخل' : 'مصروف', catById(t.catId, t.type).name, t.tag, t.type === 'income' ? t.amount : -t.amount, t.note]);
+      rows.push([t.date, t.type === 'income' ? 'دخل' : 'مصروف', catById(t.catId, t.type).name, t.tag, accById(t.acc).name, t.type === 'income' ? t.amount : -t.amount, t.note]);
     });
     if (S.debts.length) {
       rows.push([]);
@@ -1029,7 +1046,8 @@
     const ym = curYM();
     const L = [];
     L.push(`النهارده: ${today()} — العملة: ${S.currency}`);
-    L.push(`الفلوس اللي معاه دلوقتي (كاش + بنك): ${nn(cashNow())}`);
+    L.push(`الفلوس اللي معاه دلوقتي (كل الحسابات): ${nn(cashNow())} — ${S.accounts.map(a => `${a.name}: ${nn(accBal(a.id))}`).join('، ')}`);
+    if (S.transfers.length) L.push(`آخر التحويلات بين حساباته: ${S.transfers.slice(-8).map(t => `${t.date} ${endLabel(t.from)} ← ${endLabel(t.to)} ${nn(t.amount)}`).join('؛ ')}`);
     L.push(`ميزانية المصاريف الشهرية: ${S.budget ? nn(S.budget) : 'مش محددة'}`);
     L.push(`عدد العمليات المتسجلة كلها: ${S.transactions.length}`);
     const cur = monthTx(ym), s = sums(cur);
@@ -1362,7 +1380,7 @@ ${financeContext()}`;
         items: {
           type: 'OBJECT',
           properties: {
-            type: { type: 'STRING', enum: ['expense', 'income'] },
+            type: { type: 'STRING', enum: ['expense', 'income', 'transfer'] },
             amount: { type: 'NUMBER' },
             category: { type: 'STRING' },
             newCategoryIcon: { type: 'STRING' },
@@ -1370,6 +1388,8 @@ ${financeContext()}`;
             note: { type: 'STRING' },
             date: { type: 'STRING' },
             currency: { type: 'STRING' },
+            account: { type: 'STRING' },
+            toAccount: { type: 'STRING' },
           },
           required: ['type', 'amount', 'category'],
         },
@@ -1411,6 +1431,9 @@ ${tagLines ? `\nالتفاصيل اللي اتسجلت قبل كده في كل �
   • للدخل: المصدر (اسم الرحلة أو الشغلانة أو العميل).
 - note: الوصف باختصار زي ما قاله (مثلاً «كبدة»، «تحويل فودافون كاش»). سيبه فاضي لو مفيش جديد عن الـ tag.
 - date: بصيغة YYYY-MM-DD لو قال يوم معيّن أو «امبارح»، غير كده النهارده.
+- الحسابات اللي عنده: ${S.accounts.map(a => a.name).join('، ')}، وكمان محفظة ثاندر${S.stocks.holdings.length ? ` وجواها: ${S.stocks.holdings.map(h => h.name).join('، ')}` : ''}.
+- account: اسم الحساب اللي الفلوس طلعت منه (للمصروف) أو دخلت فيه (للدخل) لو اتذكر أو باين (دفعت بالفيزا، من الكاش، فودافون كاش...)، غير كده سيبه فاضي.
+- لو الكلام عن نقل فلوس بين حساباته (سحبت من الفيزا كاش، حطيت في الفيزا، حوّلت لكلاودز أو لثاندر، سحبت من ثاندر) يبقى type = «transfer»: account = اللي طلعت منه، toAccount = اللي راحت له (اكتب «ثاندر» أو اسم الصندوق زي ما هو). التحويل مش مصروف ولا دخل، وسيب category فاضي.
 - currency: سيبها فاضية لو المبلغ بعملة التطبيق. لو ذكر عملة تانية (يورو، دولار...) اكتب كودها (EUR، USD) وسيب المبلغ زي ما قاله.
 - الأرقام العربية (١٢٣) حوّلها لأرقام عادية. «ألف» = 1000، «ميت» = 100، «مية وخمسين» = 150، «ربع» و«نص» حسب الكلام.
 - لو مفيش أي مبلغ في الكلام، رجّع items فاضية واكتب في question سؤال قصير.`;
@@ -1476,9 +1499,17 @@ ${tagLines ? `\nالتفاصيل اللي اتسجلت قبل كده في كل �
   }
   function normalizeSmart(it) {
     if (!it || typeof it !== 'object') return null;
-    const type = it.type === 'income' ? 'income' : 'expense';
+    const type = it.type === 'income' ? 'income' : it.type === 'transfer' ? 'transfer' : 'expense';
     const amount = parseAmount(it.amount);
     if (!(amount > 0)) return null;
+    const invEnd = n => { const x = String(n || ''); if (!/ثاندر|thndr|كلاود|صندوق|استثمار|محفظة/i.test(x) && !S.stocks.holdings.some(h => x.includes(h.name))) return null; const h = S.stocks.holdings.find(h => x.includes(h.name) || (h.kind === 'fund' && /كلاود|صندوق/.test(x))); return h ? 'inv:' + h.id : 'inv:cash'; };
+    const endOf = n => (matchAcc(n) || {}).id || invEnd(n);
+    if (type === 'transfer') {
+      const from = endOf(it.account) || S.accounts[0].id, to = endOf(it.toAccount) || S.accounts[0].id;
+      return { type, amount, from, to: to === from ? (S.accounts.find(a => a.id !== from) || {}).id || 'inv:cash' : to, note: String(it.note || '').trim().slice(0, 80), tag: '', catKey: '', currency: '',
+        date: /^\d{4}-\d{2}-\d{2}$/.test(it.date || '') && it.date !== today() ? it.date : (smartDate || today()) };
+    }
+    const accGuess = (matchAcc(it.account) || {}).id || S.lastAcc[type] || S.accounts[0].id;
     const name = String(it.category || '').trim().slice(0, 30);
     const cat = guessCat(type, name);
     const other = S.categories.find(c => c.type === type && c.fixed);
@@ -1491,6 +1522,7 @@ ${tagLines ? `\nالتفاصيل اللي اتسجلت قبل كده في كل �
       note: String(it.note || '').trim().slice(0, 120),
       date: /^\d{4}-\d{2}-\d{2}$/.test(it.date || '') && it.date !== today() ? it.date : (smartDate || today()),
       currency: SAME_CURRENCY.test(currency) ? '' : currency,
+      acc: accGuess,
     };
   }
   function openSmart(prefill = '', auto = false, date = null) {
@@ -1512,6 +1544,12 @@ ${tagLines ? `\nالتفاصيل اللي اتسجلت قبل كده في كل �
         .map(c => `<option value="${c.id}" ${c.id === it.catKey ? 'selected' : ''}>${esc(c.icon)} ${esc(c.name)}</option>`).join('')
         + (it.catKey.startsWith('new:') ? `<option value="${esc(it.catKey)}" selected>${esc(it.newIcon)} ${esc(it.catKey.slice(4))} (تصنيف جديد)</option>` : '');
       const meta = [it.date !== today() ? dayLabel(it.date) : '', esc(it.note)].filter(Boolean).join(' · ');
+      if (it.type === 'transfer') {
+        return `<div class="sitem trf">
+          <div class="srow"><span class="stype trf">🔁 تحويل</span><input class="samt" data-i="${i}" inputmode="decimal" value="${it.amount}" aria-label="المبلغ"><button type="button" class="sdel" data-sdel="${i}" aria-label="شيل">×</button></div>
+          <div class="srow"><select class="sfrom" data-i="${i}" aria-label="من">${accOptions(it.from, true)}</select><span>←</span><select class="sto" data-i="${i}" aria-label="لـ">${accOptions(it.to, true)}</select></div>
+          ${meta ? `<small class="snote">${meta}</small>` : ''}</div>`;
+      }
       return `<div class="sitem ${it.type === 'income' ? 'in' : 'out'}">
         <div class="srow">
           <button type="button" class="stype" data-stype="${i}" title="غيّر النوع">${it.type === 'income' ? '+ دخل' : '− مصروف'}</button>
@@ -1522,6 +1560,7 @@ ${tagLines ? `\nالتفاصيل اللي اتسجلت قبل كده في كل �
           <input class="samt" data-i="${i}" inputmode="decimal" value="${it.amount}" aria-label="المبلغ">
           <input class="stag" data-i="${i}" value="${esc(it.tag)}" maxlength="30" placeholder="التفصيل (أمي، فطار...)" aria-label="التفصيل">
         </div>
+        <div class="srow"><span class="muted sacc-l">${it.type === 'income' ? 'دخل في' : 'من'}</span><select class="sacc" data-i="${i}" aria-label="الحساب">${accOptions(it.acc, false)}</select></div>
         ${meta ? `<small class="snote">${meta}</small>` : ''}
         ${it.currency ? `<small class="swarn">⚠️ المبلغ ده بالـ ${esc(it.currency)} — عدّله بالـ ${esc(S.currency)}</small>` : ''}
       </div>`;
@@ -1559,12 +1598,19 @@ ${tagLines ? `\nالتفاصيل اللي اتسجلت قبل كده في كل �
     if (!smartItems.length) return;
     if (smartItems.some(it => !(it.amount > 0))) return invalid('#smart-out', 'فيه مبلغ ناقص');
     for (const it of smartItems) {
+      if (it.type === 'transfer') {
+        if (it.from === it.to) continue;
+        const t = { id: uid(), from: it.from, to: it.to, amount: r2(it.amount), date: it.date, note: it.note, at: Date.now() };
+        S.transfers.push(t); applyTransfer(t, 1);
+        continue;
+      }
       let catId = it.catKey;
       if (catId.startsWith('new:')) {
         const name = catId.slice(4);
         catId = (S.categories.find(c => c.type === it.type && c.name === name) || addCategory(it.type, name, it.newIcon)).id;
       }
-      S.transactions.push({ id: uid(), type: it.type, amount: it.amount, catId, tag: it.tag, note: it.note, date: it.date, at: Date.now() });
+      S.transactions.push({ id: uid(), type: it.type, amount: it.amount, catId, tag: it.tag, note: it.note, date: it.date, acc: it.acc, at: Date.now() });
+      S.lastAcc[it.type] = it.acc;
     }
     const n = smartItems.length;
     smartItems = [];
@@ -1825,7 +1871,7 @@ ${tagLines ? `\nالتفاصيل اللي اتسجلت قبل كده في كل �
         <button type="button" class="btn" id="hold-add">+ يدوي</button>
       </div>
       <button type="button" class="btn block move-btn" id="quick-open">✏️ اكتب الأرصدة بإيدك (من ثاندر)</button>
-      <button type="button" class="btn block move-btn" id="move-add">💸 حوّلت / سحبت فلوس من المحفظة</button>
+      <button type="button" class="btn block move-btn" data-trfopen="toinv">🔁 حوّلت / سحبت فلوس من ثاندر</button>
       <div class="quick-edit" id="quick-edit" ${UI.quickOpen ? '' : 'hidden'}>
         <p class="hint">اكتب الأرقام زي ما هي في ثاندر دلوقتي واضغط حفظ.</p>
         <label class="qrow"><span>💵 رصيد المحفظة (الكاش)</span><input class="qv" data-q="cash" inputmode="decimal" value="${st.cash || ''}" placeholder="0"></label>
@@ -2138,6 +2184,7 @@ ${tagLines ? `\nالتفاصيل اللي اتسجلت قبل كده في كل �
     const set = new Set();
     for (const t of S.transactions) if (t.at > 1e12) set.add(dstr(new Date(t.at)));
     for (const d of S.debts) if (d.at > 1e12) set.add(dstr(new Date(d.at)));
+    for (const t of S.transfers) if (t.at > 1e12) set.add(dstr(new Date(t.at)));
     return set;
   }
   function streakNow(days = activeDays()) {
@@ -2342,6 +2389,193 @@ ${tagLines ? `\nالتفاصيل اللي اتسجلت قبل كده في كل �
     save(); render(); confetti(); showReward('🎁', `استمتع بـ ${g.name}!`, 'إنت تستاهل — كمّل كده 💪');
   }
 
+  /* ---------- 💼 الحسابات (كاش / فيزا / ...) والتحويلات بينها وبين ثاندر ---------- */
+  const DEF_ACC = 'cash';
+  const accById = id => S.accounts.find(a => a.id === id) || S.accounts[0];
+  const isInv = id => typeof id === 'string' && id.startsWith('inv:');
+  function endLabel(id) {
+    if (isInv(id)) {
+      if (id === 'inv:cash') return `📈 ${S.stocks.broker || 'ثاندر'} — رصيد المحفظة`;
+      const h = S.stocks.holdings.find(x => 'inv:' + x.id === id);
+      return h ? `${h.kind === 'fund' ? '☁️' : '📈'} ${h.name}` : '📈 استثمار';
+    }
+    const a = accById(id);
+    return `${a.icon} ${a.name}`;
+  }
+  function accBal(id) {
+    const a = S.accounts.find(x => x.id === id);
+    if (!a) return 0;
+    const def = S.accounts[0].id;
+    let b = (id === def ? S.opening : 0) + (a.adj || 0);
+    for (const t of S.transactions) if ((t.acc || def) === id) b += t.type === 'income' ? t.amount : -t.amount;
+    for (const d of S.debts) {
+      if ((d.acc || def) !== id) continue;
+      const paid = paidOf(d);
+      if (d.dir === 'lent') b += (d.affects ? -d.amount : 0) + paid;
+      else b += (d.affects ? d.amount : 0) - paid;
+    }
+    if (id === def) {
+      for (const g of S.gold.items) if (g.fromCash && g.cost > 0) b -= g.cost;
+      for (const m of S.stocks.moves) if (!m.tf) b -= m.amount;
+    }
+    for (const t of S.transfers) {
+      if (t.from === id) b -= t.amount;
+      if (t.to === id) b += t.amount;
+    }
+    return r2(b);
+  }
+  function accOptions(sel, withInv) {
+    let o = S.accounts.map(a => `<option value="${a.id}" ${a.id === sel ? 'selected' : ''}>${esc(a.icon)} ${esc(a.name)}</option>`).join('');
+    if (withInv) {
+      o += `<optgroup label="الاستثمار">`;
+      o += `<option value="inv:cash" ${sel === 'inv:cash' ? 'selected' : ''}>${esc(endLabel('inv:cash'))}</option>`;
+      o += S.stocks.holdings.map(h => `<option value="inv:${h.id}" ${sel === 'inv:' + h.id ? 'selected' : ''}>${esc(endLabel('inv:' + h.id))}</option>`).join('');
+      o += `</optgroup>`;
+    }
+    return o;
+  }
+  function accChips(sel) {
+    return S.accounts.map(a => `<button type="button" class="acc-chip ${a.id === sel ? 'on' : ''}" data-acc="${a.id}"><span>${esc(a.icon)}</span><b>${esc(a.name)}</b><small>${money(accBal(a.id))}</small></button>`).join('');
+  }
+  function matchAcc(name) {
+    const n = String(name || '').trim();
+    if (!n) return null;
+    const norm = s => s.replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').toLowerCase();
+    const nn_ = norm(n);
+    if (/ثاندر|thndr|كلاود/.test(nn_)) return null;
+    return S.accounts.find(a => norm(a.name) === nn_) || S.accounts.find(a => norm(a.name).includes(nn_) || nn_.includes(norm(a.name)))
+      || (/فيزا|بنك|كارت|visa|بطاق|حساب|انستا/.test(nn_) ? S.accounts.find(a => a.id === 'bank') : null)
+      || (/كاش|جيب|نقد|فلوس معايا/.test(nn_) ? S.accounts.find(a => a.id === 'cash') : null) || null;
+  }
+
+  /* التحويل: بيأثر على الحسابات، ولو فيه ثاندر بيحدّث رصيده */
+  function invAdjust(id, delta) {
+    if (id === 'inv:cash') { S.stocks.cash = Math.max(0, r2(S.stocks.cash + delta)); return; }
+    const h = S.stocks.holdings.find(x => 'inv:' + x.id === id);
+    if (!h) return;
+    const cur = holdValue(h);
+    h.value = Math.max(0, r2(cur + delta)); h.price = 0; h.at = Date.now();
+  }
+  function applyTransfer(t, sign = 1) {
+    if (isInv(t.from)) invAdjust(t.from, -t.amount * sign);
+    if (isInv(t.to)) invAdjust(t.to, t.amount * sign);
+    const toInv = isInv(t.to) && !isInv(t.from), fromInv = isInv(t.from) && !isInv(t.to);
+    if (sign > 0 && (toInv || fromInv)) S.stocks.moves.push({ id: uid(), amount: toInv ? t.amount : -t.amount, date: t.date, note: t.note || 'تحويل', tf: t.id });
+    if (sign < 0) S.stocks.moves = S.stocks.moves.filter(m => m.tf !== t.id);
+  }
+  function transferEvents(ym) {
+    const ev = S.transfers.map(t => ({ trf: t.id, date: t.date, at: t.at || 0, amount: t.amount, title: `${endLabel(t.from)} ← ${endLabel(t.to)}`, sub: t.note, from: t.from, to: t.to }));
+    return ym ? ev.filter(e => e.date.startsWith(ym)) : ev;
+  }
+  function trfRow(e, showDate = false) {
+    const sub = [showDate ? dayLabel(e.date) : '', esc(e.sub)].filter(Boolean).join(' · ');
+    return `<button type="button" class="tx" data-trf="${e.trf}"><span class="ic trf-ic">🔁</span>
+      <span class="tx-main"><b>تحويل <span class="tagc trf-tag">${esc(endLabel(e.from))} ← ${esc(endLabel(e.to))}</span></b>${sub ? `<small>${sub}</small>` : ''}</span>
+      <span class="tx-amt">${money(e.amount)}</span></button>`;
+  }
+
+  let editTrf = null;
+  const TRF_PRESETS = [
+    ['🏧 سحبت كاش من الفيزا', 'bank', 'cash'],
+    ['💳 حطيت كاش في الفيزا', 'cash', 'bank'],
+    ['☁️ حوّلت لكلاودز', 'bank', 'fund'],
+    ['📈 سحبت من ثاندر', 'inv:cash', 'bank'],
+  ];
+  function openTransfer(id, preset) {
+    const t = id ? S.transfers.find(x => x.id === id) : null;
+    editTrf = t;
+    const fund = S.stocks.holdings.find(h => h.kind === 'fund');
+    const resolve = v => v === 'fund' ? (fund ? 'inv:' + fund.id : 'inv:cash') : (S.accounts.some(a => a.id === v) || isInv(v) ? v : S.accounts[0].id);
+    const from = t ? t.from : resolve(preset?.[0] || 'bank');
+    const to = t ? t.to : resolve(preset?.[1] || 'cash');
+    $('#trf-title').textContent = t ? 'تعديل التحويل' : '🔁 تحويل فلوس';
+    $('#trf-from').innerHTML = accOptions(from, true);
+    $('#trf-to').innerHTML = accOptions(to, true);
+    $('#trf-amount').value = t ? t.amount : '';
+    $('#trf-fee').value = '';
+    $('#trf-date').value = t ? t.date : today();
+    $('#trf-note').value = t ? t.note : '';
+    $('#trf-del').hidden = !t;
+    $('#trf-presets').innerHTML = t ? '' : TRF_PRESETS.map((p, i) => `<button type="button" class="chip" data-trfp="${i}">${p[0]}</button>`).join('');
+    paintTrf();
+    openDlg('#dlg-transfer');
+    if (!t) setTimeout(() => $('#trf-amount').focus(), 80);
+  }
+  function paintTrf() {
+    const from = $('#trf-from').value;
+    $('#trf-fee-wrap').hidden = isInv(from) || !!editTrf;
+    $('#trf-bal').textContent = isInv(from) ? '' : `رصيد ${accById(from).name} دلوقتي: ${S.hide ? '***' : nf.format(accBal(from))} ${S.currency}`;
+  }
+  function submitTransfer() {
+    const from = $('#trf-from').value, to = $('#trf-to').value;
+    const amount = parseAmount($('#trf-amount').value);
+    if (from === to) return invalid('#trf-to', 'اختار مكان تاني تحوّل له');
+    if (!(amount > 0)) return invalid('#trf-amount-wrap', 'اكتب المبلغ');
+    const feeRaw = $('#trf-fee').value.trim(), fee = feeRaw ? parseAmount(feeRaw) : 0;
+    if (feeRaw && !(fee >= 0)) return invalid('#trf-fee', 'اكتب رقم صحيح');
+    const date = $('#trf-date').value || today(), note = $('#trf-note').value.trim().slice(0, 80);
+    const wasEdit = !!editTrf;
+    if (editTrf) { applyTransfer(editTrf, -1); Object.assign(editTrf, { from, to, amount, date, note }); applyTransfer(editTrf, 1); }
+    else {
+      const t = { id: uid(), from, to, amount: r2(amount), date, note, at: Date.now() };
+      S.transfers.push(t);
+      applyTransfer(t, 1);
+      if (fee > 0 && !isInv(from)) {
+        const other = S.categories.find(c => c.type === 'expense' && c.fixed);
+        S.transactions.push({ id: uid(), type: 'expense', amount: r2(fee), catId: other.id, tag: 'رسوم تحويل', note: `${endLabel(from)} ← ${endLabel(to)}`, date, acc: from, at: Date.now() });
+      }
+    }
+    S.onboarded = true;
+    save(); closeDlg('#dlg-transfer'); render();
+    toast(wasEdit ? 'اتعدّل ✓' : `اتحوّل ${S.hide ? '' : nf.format(amount) + ' '}✓`);
+  }
+  async function deleteTransfer() {
+    if (!editTrf || !(await ask('تمسح التحويل ده؟ (هيرجع كل رصيد زي ما كان)'))) return;
+    applyTransfer(editTrf, -1);
+    S.transfers = S.transfers.filter(t => t.id !== editTrf.id);
+    save(); closeDlg('#dlg-transfer'); render(); toast('اتمسح');
+  }
+
+  /* ظبط الأرصدة + حسابات جديدة */
+  function openAccounts() {
+    $('#acc-list').innerHTML = S.accounts.map(a => {
+      const used = S.transactions.some(t => t.acc === a.id) || S.transfers.some(t => t.from === a.id || t.to === a.id) || S.debts.some(d => d.acc === a.id);
+      return `<div class="qrow"><span>${esc(a.icon)} ${esc(a.name)}<small>محسوب دلوقتي: ${S.hide ? '***' : nf.format(accBal(a.id))}</small></span>
+        <input class="qv acc-real" data-a="${a.id}" inputmode="decimal" value="${accBal(a.id)}">
+        ${a.id === S.accounts[0].id || used ? '<span class="sdel"></span>' : `<button type="button" class="sdel" data-delacc="${a.id}" aria-label="مسح">×</button>`}</div>`;
+    }).join('');
+    $('#acc-new-name').value = '';
+    $('#acc-new-icon').value = '👛';
+    openDlg('#dlg-accounts');
+  }
+  function saveAccounts() {
+    let changed = 0;
+    for (const inp of $$('#acc-list .acc-real')) {
+      const v = parseAmount(inp.value || '0');
+      if (isNaN(v)) return invalid('#acc-list', 'فيه رقم مش مظبوط');
+      const a = S.accounts.find(x => x.id === inp.dataset.a);
+      const diff = r2(v - accBal(a.id));
+      if (diff) { a.adj = r2((a.adj || 0) + diff); changed++; }
+    }
+    const name = $('#acc-new-name').value.trim().slice(0, 24);
+    if (name) {
+      if (S.accounts.some(a => a.name === name)) return invalid('#acc-new-name', 'الحساب ده موجود');
+      S.accounts.push({ id: uid(), name, icon: ($('#acc-new-icon').value.trim() || '👛').slice(0, 8), adj: 0 });
+      changed++;
+    }
+    S.onboarded = true;
+    save(); closeDlg('#dlg-accounts'); render();
+    toast(changed ? 'الأرصدة اتظبطت ✓' : 'مفيش تغيير');
+  }
+  function accountsCard() {
+    const invTotal = stocksTotals().value;
+    return `<section class="card acc-card"><div class="card-head"><h3>💼 فلوسك فين؟</h3><button type="button" class="link" id="acc-open">✏️ ظبط الأرصدة</button></div>
+      <div class="acc-rows">${S.accounts.map(a => `<button type="button" class="acc-row" data-accview="${a.id}"><span class="acc-ic">${esc(a.icon)}</span><span class="grow">${esc(a.name)}</span>${money(accBal(a.id))}</button>`).join('')}
+      ${invTotal || S.stocks.holdings.length ? `<button type="button" class="acc-row" data-view="stocks"><span class="acc-ic">📈</span><span class="grow">${esc(S.stocks.broker || 'ثاندر')} (استثمار)</span>${money(invTotal)}</button>` : ''}</div>
+      <button type="button" class="btn block trf-btn" data-trfopen="1">🔁 حوّل فلوس من مكان لمكان</button>
+    </section>`;
+  }
+
   /* ---------- events ---------- */
   document.addEventListener('click', async e => {
     const t = e.target.closest('button, a');
@@ -2354,6 +2588,18 @@ ${tagLines ? `\nالتفاصيل اللي اتسجلت قبل كده في كل �
     if (ds.redeem) return redeemGoal(ds.redeem);
     if (ds.delgoal) { if (!(await ask('تشيل المكافأة دي؟'))) return; R().goals = R().goals.filter(g => g.id !== ds.delgoal); save(); return render(); }
     if (ds.goalidea) { const [n, c] = ds.goalidea.split('|'); $('#goal-name').value = n; $('#goal-cost').value = c; return; }
+    if (ds.acc && t.closest('#tx-accs')) { txAcc = ds.acc; $$('#tx-accs .acc-chip').forEach(b => b.classList.toggle('on', b.dataset.acc === txAcc)); return; }
+    if (ds.accview) { UI.txAcc = ds.accview; UI.txCat = null; UI.txTag = null; UI.txType = 'all'; return nav('tx'); }
+    if (ds.trfopen) return openTransfer(null, ds.trfopen === 'toinv' ? ['bank', 'inv:cash'] : null);
+    if (ds.trfp) { const pr = TRF_PRESETS[+ds.trfp]; const fund = S.stocks.holdings.find(h => h.kind === 'fund'); const res = v => v === 'fund' ? (fund ? 'inv:' + fund.id : 'inv:cash') : v; $('#trf-from').value = res(pr[1]); $('#trf-to').value = res(pr[2]); paintTrf(); return $('#trf-amount').focus(); }
+    if (ds.trf) return openTransfer(ds.trf);
+    if (ds.delacc) {
+      if (!(await ask('تمسح الحساب ده؟'))) return;
+      const a = S.accounts.find(x => x.id === ds.delacc);
+      if (a && a.adj) S.accounts[0].adj = r2((S.accounts[0].adj || 0) + a.adj);
+      S.accounts = S.accounts.filter(x => x.id !== ds.delacc);
+      save(); render(); return openAccounts();
+    }
     if (ds.gold) return openGold(ds.gold);
     if (ds.hold) return openHold(ds.hold);
     if (ds.delshot) { shotImgs.splice(+ds.delshot, 1); shotResult = null; return paintShots(); }
@@ -2401,6 +2647,11 @@ ${tagLines ? `\nالتفاصيل اللي اتسجلت قبل كده في كل �
       case 'gold-refresh': return refreshGoldPrice(t);
       case 'gold-manual': { const e = $('#gp-edit'); e.hidden = !e.hidden; if (!e.hidden) $('#gp-k21').focus(); return; }
       case 'gp-save': return saveManualGoldPrice();
+      case 'acc-open': return openAccounts();
+      case 'acc-save': return saveAccounts();
+      case 'trf-del': return deleteTransfer();
+      case 'trf-swap': { const f = $('#trf-from').value; $('#trf-from').value = $('#trf-to').value; $('#trf-to').value = f; return paintTrf(); }
+      case 'clear-acc': UI.txAcc = null; return renderTx();
       case 'goal-save': return addGoal($('#goal-name').value, $('#goal-cost').value);
       case 'app-update': {
         t.disabled = true; t.textContent = 'بحدّث...';
@@ -2582,6 +2833,10 @@ ${tagLines ? `\nالتفاصيل اللي اتسجلت قبل كده في كل �
     else if (t.id === 'shots-file') { addShotFiles(t.files); t.value = ''; }
     else if (t.id === 'ai-model') { AI.model = t.value; saveAI(); toast('الموديل اتغيّر ✓'); }
     else if (t.classList.contains('scat')) { smartItems[+t.dataset.i].catKey = t.value; }
+    else if (t.classList.contains('sacc')) { smartItems[+t.dataset.i].acc = t.value; }
+    else if (t.classList.contains('sfrom')) { smartItems[+t.dataset.i].from = t.value; }
+    else if (t.classList.contains('sto')) { smartItems[+t.dataset.i].to = t.value; }
+    else if (t.id === 'trf-from') paintTrf();
     else if (t.id === 'ai-about') { AI.about = t.value.trim().slice(0, 600); saveAI(); toast('اتحفظ ✓ المستشار هياخده في اعتباره'); }
   });
 
@@ -2641,6 +2896,7 @@ ${tagLines ? `\nالتفاصيل اللي اتسجلت قبل كده في كل �
   });
   $('#form-smart').addEventListener('submit', e => { e.preventDefault(); runSmart(); });
   $('#form-gold').addEventListener('submit', e => { e.preventDefault(); submitGold(); });
+  $('#form-transfer').addEventListener('submit', e => { e.preventDefault(); submitTransfer(); });
   $('#form-hold').addEventListener('submit', e => { e.preventDefault(); submitHold(); });
   $('#form-move').addEventListener('submit', e => { e.preventDefault(); submitMove(); });
   $('#form-shots').addEventListener('submit', e => { e.preventDefault(); runShots(); });
@@ -2664,8 +2920,9 @@ ${tagLines ? `\nالتفاصيل اللي اتسجلت قبل كده في كل �
     const note = $('#tx-note').value.trim().slice(0, 120);
     const tag = $('#tx-tag').value.trim().slice(0, 30);
     const wasEdit = !!editTx;
-    if (editTx) Object.assign(editTx, { type: txType, amount, catId: txCat, date, note, tag });
-    else S.transactions.push({ id: uid(), type: txType, amount, catId: txCat, date, note, tag, at: Date.now() });
+    if (editTx) Object.assign(editTx, { type: txType, amount, catId: txCat, date, note, tag, acc: txAcc });
+    else S.transactions.push({ id: uid(), type: txType, amount, catId: txCat, date, note, tag, acc: txAcc, at: Date.now() });
+    S.lastAcc[txType] = txAcc;
     S.onboarded = true;
     save();
     closeDlg('#dlg-tx');
@@ -2687,6 +2944,7 @@ ${tagLines ? `\nالتفاصيل اللي اتسجلت قبل كده في كل �
       note: $('#debt-note').value.trim().slice(0, 120),
       purpose: $('#debt-purpose').value.trim().slice(0, 120),
       affects: $('#debt-affects').checked,
+      acc: $('#debt-acc').value || S.accounts[0].id,
     };
     const spendNow = debtDir === 'borrowed' && fields.affects && $('#debt-spend').checked;
     if (spendNow && !fields.purpose) return invalid('#debt-purpose', 'اكتب صرفتها على إيه');
