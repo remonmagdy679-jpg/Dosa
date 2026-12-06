@@ -149,6 +149,8 @@
     <p class="hint center">ممكن تكتب 50+30 وهيجمعهم لك</p>
     <div class="field-label">على إيه؟</div>
     <div class="cat-grid" id="tx-cats"></div>
+    <div class="field-label" id="tx-acc-label">الفلوس طلعت منين؟</div>
+    <div class="acc-chips" id="tx-accs"></div>
     <label class="field">
       <span>التفصيل (اختياري)</span>
       <input id="tx-tag" list="tag-list" maxlength="30" placeholder="مثلاً: أمي، فطار، أوبر" autocomplete="off">
@@ -291,6 +293,43 @@
   </form>
 </dialog>
 
+<!-- نافذة: تحويل بين الحسابات -->
+<dialog id="dlg-transfer" class="sheet">
+  <form id="form-transfer" novalidate>
+    <div class="sheet-head"><h2 id="trf-title">🔁 تحويل فلوس</h2><button type="button" class="x" data-close aria-label="قفل"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <div class="chips grid trf-presets" id="trf-presets"></div>
+    <div class="trf-ends">
+      <label class="field"><span>من</span><select id="trf-from"></select></label>
+      <button type="button" class="swap" id="trf-swap" aria-label="بدّل">⇅</button>
+      <label class="field"><span>لـ</span><select id="trf-to"></select></label>
+    </div>
+    <p class="hint" id="trf-bal"></p>
+    <label class="amount-field small" id="trf-amount-wrap"><input id="trf-amount" inputmode="decimal" placeholder="0" autocomplete="off" aria-label="المبلغ"><span class="cur" data-cur></span></label>
+    <div class="row2">
+      <label class="field" id="trf-fee-wrap"><span>رسوم (لو فيه)</span><input id="trf-fee" inputmode="decimal" placeholder="0"></label>
+      <label class="field"><span>التاريخ</span><input type="date" id="trf-date"></label>
+    </div>
+    <label class="field"><span>ملاحظة (اختياري)</span><input id="trf-note" maxlength="80" placeholder="مثلاً: ATM، إنستاباي"></label>
+    <p class="hint">التحويل مش مصروف ولا دخل — الفلوس بتتنقل بس. الرسوم بتتسجل مصروف لوحدها.</p>
+    <div class="sheet-actions">
+      <button type="button" class="btn danger-ghost" id="trf-del" hidden>مسح</button>
+      <button type="submit" class="btn primary grow">تحويل ✓</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- نافذة: الحسابات -->
+<dialog id="dlg-accounts" class="sheet">
+  <form id="form-accounts" novalidate onsubmit="return false">
+    <div class="sheet-head"><h2>💼 حساباتك</h2><button type="button" class="x" data-close aria-label="قفل"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <p class="hint">اكتب الرصيد الحقيقي اللي في كل حساب دلوقتي، والتطبيق هيظبط نفسه عليه.</p>
+    <div class="quick-edit" id="acc-list"></div>
+    <div class="field-label">حساب جديد؟</div>
+    <div class="add-cat"><input class="emo" id="acc-new-icon" value="👛" maxlength="8" aria-label="الأيقونة"><input id="acc-new-name" maxlength="24" placeholder="مثلاً: فودافون كاش، إنستاباي"><span></span></div>
+    <div class="sheet-actions"><button type="button" class="btn primary grow" id="acc-save">حفظ ✓</button></div>
+  </form>
+</dialog>
+
 <!-- نافذة: دين / سلفة -->
 <dialog id="dlg-debt" class="sheet">
   <form id="form-debt" novalidate>
@@ -335,6 +374,7 @@
       <input type="checkbox" id="debt-spend">
       <span><b>سجّل اللي صرفته منها كمصروفات ✨</b><small>بعد الحفظ، الذكاء الاصطناعي هيصنّف اللي كتبته في «صرفتها فين» عشان تعرف كل جنيه راح فين.</small></span>
     </label>
+    <label class="field"><span>الفلوس من / في أنهي حساب؟</span><select id="debt-acc"></select></label>
     <label class="check">
       <input type="checkbox" id="debt-affects" checked>
       <span>
